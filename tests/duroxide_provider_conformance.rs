@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Runs every case of `duroxide` 0.2.1's own SQLite provider validation suite against
 //! [`RusqliteProvider`], with the factories swapped and each test body unchanged.
+#![expect(
+    clippy::expect_used,
+    reason = "upstream duroxide conformance test harness panics on setup failure"
+)]
 
 use xpo::rusqlite_provider::RusqliteProvider;
 

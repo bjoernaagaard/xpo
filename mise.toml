@@ -1,7 +1,11 @@
 [tools]
 rust = { version = "1.99.1", components = "rustfmt,clippy", mr_boxington = true }
 mr-boxington = "1.30.0"
+cargo-deny = "0.20.2"
+lefthook = "2.2.2"
 jactionlint = "2.5.0"
+ruff = "0.17.6"
+ty = "1.1.0"
 node = "26.13.1"
 uv = "0.13.12"
 
@@ -15,3 +19,51 @@ run = """
 npm ci
 npm run build
 """
+
+[tasks.smoke]
+description = "Run real CLI, catalog, sidecar, provider, ledger, and MCP smoke checks"
+run = '''
+set -euo pipefail
+BIN="${XPO_BIN:-${CARGO_TARGET_DIR:-target}/debug/xpo}"
+if [ ! -x "$BIN" ]; then
+  cargo build --quiet --bin xpo
+fi
+"$BIN" commands --format json >/dev/null
+"$BIN" catalog --format json >/dev/null
+"$BIN" sidecar >/dev/null
+python3 - "$BIN" <<'PY'
+import json, pathlib, subprocess, sys, tempfile
+
+bin_path = sys.argv[1]
+with tempfile.TemporaryDirectory() as tmp:
+    t = pathlib.Path(tmp)
+    db = t / "ledger.sqlite"
+    sample = t / "forecast.py"
+    sample.write_text("df['lag'] = df['y'].shift(-1)\n")
+
+    prov = json.loads(subprocess.check_output([bin_path, "provider", "check", "--db", str(db), "--format", "json"], text=True))
+    assert prov["ok"] is True
+
+    surv = json.loads(subprocess.check_output([bin_path, "workflow", "survey", "time-series", str(sample), "--format", "json"], text=True))
+    assert any(f["kind"] == "future-shift-leakage" for f in surv["findings"]), surv
+
+    started = json.loads(subprocess.check_output([bin_path, "workflow", "start", "time-series", str(sample), "--db", str(db), "--format", "json"], text=True))
+    run_id = started["run_id"]
+    first_q = started["open_questions"][0]["id"]
+    answered = json.loads(subprocess.check_output([bin_path, "workflow", "answer", run_id, first_q, "verified in smoke", "--db", str(db), "--format", "json"], text=True))
+    assert first_q in answered["answers"]
+    finished = json.loads(subprocess.check_output([bin_path, "workflow", "finish", run_id, "--force", "--db", str(db), "--format", "json"], text=True))
+    assert finished["status"] == "finished"
+
+    reqs = "\n".join([
+        json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize"}),
+        json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+        json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "workflow_survey", "arguments": {"workflow": "time-series", "paths": [str(sample)]}}}),
+        json.dumps({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "workflow_catalog", "arguments": {"workflow": "time-series"}}}),
+    ]) + "\n"
+    mcp_lines = [json.loads(l) for l in subprocess.check_output([bin_path, "mcp"], input=reqs, text=True).splitlines() if l.strip()]
+    assert len(mcp_lines) == 4
+    assert any(tool["name"] == "workflow_survey" for tool in mcp_lines[1]["result"]["tools"])
+    assert "result" in mcp_lines[2] and "result" in mcp_lines[3]
+PY
+'''

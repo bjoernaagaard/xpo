@@ -1,0 +1,34 @@
+[graph]
+all-features = true
+
+[advisories]
+yanked = "deny"
+unused-ignored-advisory = "deny"
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "MIT",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    { crate = "sqlx", reason = "Replaced by bundled rusqlite for cross-compiled zig wheels (AGENTS.md invariant 1)" },
+    { crate = "duroxide-pg", reason = "Pulls sqlx and TLS stacks; xpo uses bundled rusqlite" },
+    { crate = "openssl", reason = "No unvendored system-header TLS crate in cross-compiled zig wheels" },
+    { crate = "openssl-sys", reason = "No unvendored system-header TLS crate in cross-compiled zig wheels" },
+    { crate = "native-tls", reason = "No unvendored system-header TLS crate in cross-compiled zig wheels" },
+    { crate = "llama-cpp-2", reason = "Explicitly banned by xpo/AGENTS.md invariant 1" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

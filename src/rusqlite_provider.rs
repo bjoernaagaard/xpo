@@ -6,7 +6,13 @@
 //! open with the sqlx provider. Each provider call runs as one synchronous step on a blocking
 //! thread, so a busy database never stalls the async runtime that drives the orchestrations.
 #![expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::cognitive_complexity,
+    clippy::expect_used,
+    clippy::fn_params_excessive_bools,
     clippy::format_push_string,
     clippy::manual_let_else,
     clippy::match_same_arms,
