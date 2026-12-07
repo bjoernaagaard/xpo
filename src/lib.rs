@@ -3,6 +3,7 @@
 
 pub mod catalog;
 pub mod cli;
+pub mod ledger;
 #[expect(
     dead_code,
     reason = "duroxide 0.2.1 provider keeps its full ProviderAdmin API intact for conformance tests"
