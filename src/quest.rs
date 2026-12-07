@@ -1,35 +1,32 @@
 //! Cross-tool quest router planning steps across `xpd`, `xpo`, and `xpv`.
 
-use std::io::Write as _;
 use std::path::PathBuf;
 
-use anyhow::Result;
 use serde::Serialize;
 
 use crate::catalog::WorkflowKind;
-use crate::cli::{OutputFormat, QuestArgs};
 
 /// One ordered execution step emitted by `xpo quest`.
 #[derive(Debug, Clone, Serialize)]
-pub struct QuestStep {
-    pub order: usize,
-    pub tool: &'static str,
-    pub workflow: Option<String>,
-    pub command: String,
-    pub reason: String,
+pub(crate) struct QuestStep {
+    pub(crate) order: usize,
+    pub(crate) tool: &'static str,
+    pub(crate) workflow: Option<String>,
+    pub(crate) command: String,
+    pub(crate) reason: String,
 }
 
 /// Structured plan emitted by `xpo quest`.
 #[derive(Debug, Clone, Serialize)]
-pub struct QuestPlan {
-    pub schema_version: u32,
-    pub goal: String,
-    pub paths: Vec<String>,
-    pub steps: Vec<QuestStep>,
+pub(crate) struct QuestPlan {
+    pub(crate) schema_version: u32,
+    pub(crate) goal: String,
+    pub(crate) paths: Vec<String>,
+    pub(crate) steps: Vec<QuestStep>,
 }
 
 /// Builds a deterministic cross-tool quest plan routing across `xpd`, `xpo`, and `xpv`.
-pub fn plan_quest(goal: &str, paths: &[PathBuf]) -> QuestPlan {
+pub(crate) fn plan_quest(goal: &str, paths: &[PathBuf]) -> QuestPlan {
     let lower = goal.to_ascii_lowercase();
     let target_arg = if paths.is_empty() {
         ".".to_string()
@@ -176,21 +173,4 @@ fn match_workflows(lower: &str) -> Vec<WorkflowKind> {
 
 fn contains_any(haystack: &str, needles: &[&str]) -> bool {
     needles.iter().any(|n| haystack.contains(n))
-}
-
-/// Runs `xpo quest`.
-pub fn run_quest(args: &QuestArgs) -> Result<()> {
-    let plan = plan_quest(&args.goal, &args.paths);
-    let mut out = anstream::stdout().lock();
-    match args.format {
-        OutputFormat::Json => writeln!(out, "{}", serde_json::to_string_pretty(&plan)?)?,
-        OutputFormat::Text => {
-            writeln!(out, "xpo quest: {}", plan.goal)?;
-            for s in &plan.steps {
-                writeln!(out, "  {}. [{}] {}", s.order, s.tool, s.command)?;
-                writeln!(out, "     {}", s.reason)?;
-            }
-        }
-    }
-    Ok(())
 }

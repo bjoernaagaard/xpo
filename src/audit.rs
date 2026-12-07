@@ -1,7 +1,6 @@
 //! Unified multi-workflow project audit composing `xpd check --format json`,
 //! all 6 `xpo` domain workflow surveys, and open SQLite ledger debt.
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -10,41 +9,41 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::catalog::WorkflowKind;
-use crate::cli::{AuditArgs, OutputFormat};
-use crate::ledger::{DomainFinding, LedgerDebtSummary, inspect_debt, survey_workflow};
+use crate::domains::{DomainFinding, collect_python_files, parse_python_files, scan_parsed_files};
+use crate::ledger::{LedgerDebtSummary, inspect_debt};
 
 /// Result of shelling out to `xpd check --format json`.
 #[derive(Debug, Clone, Serialize)]
-pub struct XpdCheckSummary {
-    pub binary: String,
-    pub ok: bool,
-    pub exit_code: Option<i32>,
-    pub findings_count: usize,
+pub(crate) struct XpdCheckSummary {
+    pub(crate) binary: String,
+    pub(crate) ok: bool,
+    pub(crate) exit_code: Option<i32>,
+    pub(crate) findings_count: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
+    pub(crate) error: Option<String>,
 }
 
 /// Per-workflow summary included in `AuditReport`.
 #[derive(Debug, Clone, Serialize)]
-pub struct WorkflowAuditEntry {
-    pub workflow: WorkflowKind,
-    pub files_scanned: usize,
-    pub findings: Vec<DomainFinding>,
+pub(crate) struct WorkflowAuditEntry {
+    pub(crate) workflow: WorkflowKind,
+    pub(crate) files_scanned: usize,
+    pub(crate) findings: Vec<DomainFinding>,
 }
 
 /// Top-level JSON rollup emitted by `xpo audit`.
 #[derive(Debug, Clone, Serialize)]
-pub struct AuditReport {
-    pub schema_version: u32,
-    pub paths: Vec<String>,
-    pub xpd_check: XpdCheckSummary,
-    pub workflows: Vec<WorkflowAuditEntry>,
-    pub workflow_findings_total: usize,
-    pub ledger_debt: LedgerDebtSummary,
+pub(crate) struct AuditReport {
+    pub(crate) schema_version: u32,
+    pub(crate) paths: Vec<String>,
+    pub(crate) xpd_check: XpdCheckSummary,
+    pub(crate) workflows: Vec<WorkflowAuditEntry>,
+    pub(crate) workflow_findings_total: usize,
+    pub(crate) ledger_debt: LedgerDebtSummary,
 }
 
-/// Runs the cross-tool audit and returns the structured `AuditReport`.
-pub fn audit_project(paths: &[PathBuf], db: &Path) -> Result<AuditReport> {
+/// Runs the cross-tool audit, walking and parsing Python files once across all 6 workflows.
+pub(crate) fn audit_project(paths: &[PathBuf], db: &Path) -> Result<AuditReport> {
     let target_paths: Vec<PathBuf> = if paths.is_empty() {
         vec![PathBuf::from(".")]
     } else {
@@ -52,15 +51,17 @@ pub fn audit_project(paths: &[PathBuf], db: &Path) -> Result<AuditReport> {
     };
 
     let xpd_check = run_xpd_check(&target_paths);
+    let files = collect_python_files(&target_paths);
+    let parsed_files = parse_python_files(&files);
     let mut workflows = Vec::with_capacity(WorkflowKind::ALL.len());
     let mut workflow_findings_total = 0usize;
     for &kind in WorkflowKind::ALL {
-        let survey = survey_workflow(kind, &target_paths)?;
-        workflow_findings_total += survey.findings.len();
+        let findings = scan_parsed_files(kind, &parsed_files);
+        workflow_findings_total += findings.len();
         workflows.push(WorkflowAuditEntry {
             workflow: kind,
-            files_scanned: survey.files_scanned,
-            findings: survey.findings,
+            files_scanned: files.len(),
+            findings,
         });
     }
     let ledger_debt = inspect_debt(db)?;
@@ -92,15 +93,16 @@ fn run_xpd_check(paths: &[PathBuf]) -> XpdCheckSummary {
             let parsed: Option<Value> = serde_json::from_str(&stdout).ok();
             let findings_count = parsed.as_ref().map_or(0, count_xpd_findings);
             let ok = output.status.success() || parsed.is_some();
+            let stderr_text = String::from_utf8_lossy(&output.stderr).trim().to_string();
             XpdCheckSummary {
                 binary: bin,
                 ok,
                 exit_code: output.status.code(),
                 findings_count,
-                error: if ok {
+                error: if ok || stderr_text.is_empty() {
                     None
                 } else {
-                    Some(String::from_utf8_lossy(&output.stderr).trim().to_string())
+                    Some(stderr_text)
                 },
             }
         }
@@ -109,7 +111,7 @@ fn run_xpd_check(paths: &[PathBuf]) -> XpdCheckSummary {
             ok: false,
             exit_code: None,
             findings_count: 0,
-            error: Some(format!("failed to invoke xpd: {err}")),
+            error: Some(format!("xpo-audit: failed to invoke xpd: {err}")),
         },
     }
 }
@@ -125,36 +127,4 @@ fn count_xpd_findings(value: &Value) -> usize {
         return usize::try_from(n).unwrap_or(0);
     }
     0
-}
-
-/// Runs `xpo audit`.
-pub fn run_audit(args: &AuditArgs) -> Result<()> {
-    let report = audit_project(&args.paths, &args.db)?;
-    let mut out = anstream::stdout().lock();
-    match args.format {
-        OutputFormat::Json => writeln!(out, "{}", serde_json::to_string_pretty(&report)?)?,
-        OutputFormat::Text => {
-            writeln!(
-                out,
-                "xpo audit: xpd_check={} ({} findings), workflow_findings={}, open_runs={}, unanswered_questions={}",
-                if report.xpd_check.ok { "ok" } else { "err" },
-                report.xpd_check.findings_count,
-                report.workflow_findings_total,
-                report.ledger_debt.open_runs,
-                report.ledger_debt.unanswered_questions
-            )?;
-            for wf in &report.workflows {
-                if !wf.findings.is_empty() {
-                    writeln!(
-                        out,
-                        "  {}: {} findings ({} files)",
-                        wf.workflow.as_str(),
-                        wf.findings.len(),
-                        wf.files_scanned
-                    )?;
-                }
-            }
-        }
-    }
-    Ok(())
 }

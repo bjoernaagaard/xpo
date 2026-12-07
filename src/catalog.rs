@@ -1,19 +1,19 @@
 //! Embedded catalogs for the 6 analysis workflows and 7 analysis playbooks.
 
+use std::fs;
+use std::path::Path;
+use std::str::FromStr;
 use std::sync::OnceLock;
 
-use anyhow::{Context as _, Result};
-use clap::ValueEnum;
+use anyhow::{Context as _, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
-static CATALOG: OnceLock<Catalog> = OnceLock::new();
+static CATALOG: OnceLock<Result<Catalog, String>> = OnceLock::new();
 
 /// One of the 6 domain analysis workflows owned by `xpo`.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, ValueEnum,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum WorkflowKind {
+pub(crate) enum WorkflowKind {
     DataPrep,
     TimeSeries,
     FeatureEngineering,
@@ -24,7 +24,7 @@ pub enum WorkflowKind {
 
 impl WorkflowKind {
     /// Every domain workflow in canonical execution order.
-    pub const ALL: &'static [Self] = &[
+    pub(crate) const ALL: &'static [Self] = &[
         Self::DataPrep,
         Self::TimeSeries,
         Self::FeatureEngineering,
@@ -34,7 +34,7 @@ impl WorkflowKind {
     ];
 
     /// Kebab-case wire identifier.
-    pub const fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::DataPrep => "data-prep",
             Self::TimeSeries => "time-series",
@@ -46,7 +46,7 @@ impl WorkflowKind {
     }
 
     /// Short human description.
-    pub const fn summary(self) -> &'static str {
+    pub(crate) const fn summary(self) -> &'static str {
         match self {
             Self::DataPrep => {
                 "Tabular schema, missingness, sentinels, duplicates, and preprocessing transforms"
@@ -69,7 +69,17 @@ impl WorkflowKind {
         }
     }
 
-    /// Embedded YAML text for this workflow.
+    const fn index(self) -> usize {
+        match self {
+            Self::DataPrep => 0,
+            Self::TimeSeries => 1,
+            Self::FeatureEngineering => 2,
+            Self::Modeling => 3,
+            Self::MathOpt => 4,
+            Self::Dspy => 5,
+        }
+    }
+
     const fn raw_yaml(self) -> &'static str {
         match self {
             Self::DataPrep => include_str!("../catalog/data-prep.yml"),
@@ -82,7 +92,7 @@ impl WorkflowKind {
     }
 
     /// Associated Python fact extractor script under `py/`.
-    pub const fn facts_script(self) -> &'static str {
+    pub(crate) const fn facts_script(self) -> &'static str {
         match self {
             Self::DataPrep => "py/data_facts.py",
             Self::TimeSeries => "py/series_facts.py",
@@ -94,33 +104,45 @@ impl WorkflowKind {
     }
 }
 
+impl FromStr for WorkflowKind {
+    type Err = anyhow::Error;
+
+    fn from_str(slug: &str) -> Result<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|w| w.as_str() == slug)
+            .ok_or_else(|| anyhow!("xpo-catalog: unknown workflow '{slug}'"))
+    }
+}
+
 /// One fact measurement specification in a workflow YAML catalog.
 #[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct FactSpec {
-    pub id: String,
+pub(crate) struct FactSpec {
+    pub(crate) id: String,
     #[serde(default)]
-    pub text: String,
+    pub(crate) text: String,
     #[serde(default)]
-    pub how: String,
+    pub(crate) how: String,
 }
 
 /// One judgment or gate question in a workflow YAML catalog.
 #[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct QuestionSpec {
-    pub id: String,
+pub(crate) struct QuestionSpec {
+    pub(crate) id: String,
     #[serde(default)]
-    pub text: String,
+    pub(crate) text: String,
     #[serde(default)]
-    pub question: String,
+    pub(crate) question: String,
     #[serde(default)]
-    pub title: String,
+    pub(crate) title: String,
     #[serde(default)]
-    pub why: String,
+    pub(crate) why: String,
 }
 
 impl QuestionSpec {
     /// Returns the best non-empty prompt text across catalog schema variants.
-    pub fn prompt(&self) -> &str {
+    pub(crate) fn prompt(&self) -> &str {
         if !self.text.is_empty() {
             &self.text
         } else if !self.question.is_empty() {
@@ -143,30 +165,31 @@ struct RawWorkflowYaml {
 
 /// Loaded metadata for one domain workflow.
 #[derive(Debug, Clone, Serialize)]
-pub struct WorkflowCatalog {
-    pub id: WorkflowKind,
-    pub slug: String,
-    pub summary: String,
-    pub facts_script: String,
-    pub facts: Vec<FactSpec>,
-    pub questions: Vec<QuestionSpec>,
+pub(crate) struct WorkflowCatalog {
+    pub(crate) id: WorkflowKind,
+    pub(crate) slug: String,
+    pub(crate) summary: String,
+    pub(crate) facts_script: String,
+    pub(crate) facts: Vec<FactSpec>,
+    pub(crate) questions: Vec<QuestionSpec>,
 }
 
 /// Embedded Markdown analysis playbook.
 #[derive(Debug, Clone, Serialize)]
-pub struct Playbook {
-    pub slug: String,
-    pub title: String,
-    pub summary: String,
+pub(crate) struct Playbook {
+    pub(crate) slug: String,
+    pub(crate) title: String,
+    pub(crate) summary: String,
     #[serde(skip_serializing)]
-    pub body: &'static str,
+    #[expect(dead_code, reason = "full playbook body retained alongside metadata")]
+    pub(crate) body: &'static str,
 }
 
 /// All 6 workflow catalogs and 7 playbooks embedded in `xpo`.
 #[derive(Debug, Clone, Serialize)]
-pub struct Catalog {
-    pub workflows: Vec<WorkflowCatalog>,
-    pub playbooks: Vec<Playbook>,
+pub(crate) struct Catalog {
+    pub(crate) workflows: [WorkflowCatalog; 6],
+    pub(crate) playbooks: Vec<Playbook>,
 }
 
 const PLAYBOOK_SPECS: &[(&str, &str)] = &[
@@ -195,24 +218,21 @@ const PLAYBOOK_SPECS: &[(&str, &str)] = &[
 ];
 
 impl Catalog {
-    /// Loads and caches all embedded workflow catalogs and playbooks.
-    pub fn load() -> Result<&'static Self> {
-        if let Some(cached) = CATALOG.get() {
-            return Ok(cached);
-        }
-        let mut workflows = Vec::with_capacity(WorkflowKind::ALL.len());
-        for &kind in WorkflowKind::ALL {
-            let parsed: RawWorkflowYaml = serde_saphyr::from_str(kind.raw_yaml())
-                .with_context(|| format!("failed to parse catalog/{}.yml", kind.as_str()))?;
-            workflows.push(WorkflowCatalog {
-                id: kind,
-                slug: kind.as_str().to_string(),
-                summary: kind.summary().to_string(),
-                facts_script: kind.facts_script().to_string(),
-                facts: parsed.facts,
-                questions: parsed.questions,
-            });
-        }
+    /// Loads and caches all embedded workflow catalogs and playbooks without panicking.
+    pub(crate) fn load() -> Result<&'static Self> {
+        let cached = CATALOG.get_or_init(|| Self::parse_embedded().map_err(|err| err.to_string()));
+        cached.as_ref().map_err(|msg| anyhow!("{msg}"))
+    }
+
+    fn parse_embedded() -> Result<Self> {
+        let workflows = [
+            parse_workflow_catalog(WorkflowKind::DataPrep)?,
+            parse_workflow_catalog(WorkflowKind::TimeSeries)?,
+            parse_workflow_catalog(WorkflowKind::FeatureEngineering)?,
+            parse_workflow_catalog(WorkflowKind::Modeling)?,
+            parse_workflow_catalog(WorkflowKind::MathOpt)?,
+            parse_workflow_catalog(WorkflowKind::Dspy)?,
+        ];
         let playbooks = PLAYBOOK_SPECS
             .iter()
             .map(|&(slug, body)| {
@@ -225,20 +245,29 @@ impl Catalog {
                 }
             })
             .collect();
-        let _ = CATALOG.set(Self {
+        Ok(Self {
             workflows,
             playbooks,
-        });
-        Ok(CATALOG.get().expect("catalog initialized"))
+        })
     }
 
     /// Returns the catalog for a specific workflow kind.
-    pub fn workflow(&self, kind: WorkflowKind) -> &WorkflowCatalog {
-        self.workflows
-            .iter()
-            .find(|w| w.id == kind)
-            .expect("all 6 WorkflowKind variants are embedded")
+    pub(crate) const fn workflow(&self, kind: WorkflowKind) -> &WorkflowCatalog {
+        &self.workflows[kind.index()]
     }
+}
+
+fn parse_workflow_catalog(kind: WorkflowKind) -> Result<WorkflowCatalog> {
+    let parsed: RawWorkflowYaml = serde_saphyr::from_str(kind.raw_yaml())
+        .with_context(|| format!("xpo-catalog: failed to parse catalog/{}.yml", kind.as_str()))?;
+    Ok(WorkflowCatalog {
+        id: kind,
+        slug: kind.as_str().to_string(),
+        summary: kind.summary().to_string(),
+        facts_script: kind.facts_script().to_string(),
+        facts: parsed.facts,
+        questions: parsed.questions,
+    })
 }
 
 fn extract_md_meta(slug: &str, body: &str) -> (String, String) {
@@ -261,4 +290,24 @@ fn extract_md_meta(slug: &str, body: &str) -> (String, String) {
         summary.clone_from(&title);
     }
     (title, summary)
+}
+
+/// Creates the parent directory of `path` when it has a non-empty parent component.
+pub(crate) fn ensure_parent_dir(path: &Path) -> Result<()> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("xpo failed to create directory {}", parent.display()))?;
+    }
+    Ok(())
+}
+
+/// Ensures `reason` is non-empty after trimming whitespace.
+pub(crate) fn require_non_empty_reason(reason: &str) -> Result<&str> {
+    let trimmed = reason.trim();
+    if trimmed.is_empty() {
+        bail!("xpo-ledger: answer reason must not be empty");
+    }
+    Ok(trimmed)
 }

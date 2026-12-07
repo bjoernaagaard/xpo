@@ -2,8 +2,7 @@
 //! Runs every case of `duroxide` 0.2.1's own SQLite provider validation suite against
 //! [`RusqliteProvider`], with the factories swapped and each test body unchanged.
 
-#[path = "../src/rusqlite_provider.rs"]
-mod rusqlite_provider;
+use xpo::rusqlite_provider::RusqliteProvider;
 
 use duroxide::provider_validations::sessions::{
     test_abandoned_session_item_ignore_attempt, test_abandoned_session_item_retryable,
@@ -248,8 +247,6 @@ async fn legacy_queue_race_decision_preserved() {
     .await;
 }
 
-use crate::rusqlite_provider::RusqliteProvider;
-
 #[derive(Debug)]
 struct SqliteTestFactory;
 
@@ -278,7 +275,7 @@ struct SharedSqliteTestFactory {
 impl SharedSqliteTestFactory {
     async fn new() -> Self {
         let path =
-            std::env::temp_dir().join(format!("xpd-conformance-{}.sqlite", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("xpo-conformance-{}.sqlite", uuid::Uuid::new_v4()));
         let provider = RusqliteProvider::new(&format!("sqlite:{}?mode=rwc", path.display()))
             .await
             .expect("a temporary store opens");

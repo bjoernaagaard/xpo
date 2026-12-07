@@ -3,6 +3,7 @@
 
 use std::io::{self, BufRead as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::str::FromStr as _;
 
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -13,7 +14,7 @@ use crate::ledger::survey_workflow;
 use crate::quest::plan_quest;
 
 /// Runs the line-delimited JSON-RPC 2.0 MCP server on stdin/stdout.
-pub fn run_mcp() -> Result<()> {
+pub(crate) fn run_mcp_server() -> Result<()> {
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut out = stdout.lock();
@@ -82,6 +83,7 @@ fn tool_definitions() -> Value {
         "idempotentHint": true,
         "openWorldHint": false
     });
+    let workflow_enum: Vec<&str> = WorkflowKind::ALL.iter().map(|w| w.as_str()).collect();
     json!([
         {
             "name": "workflow_survey",
@@ -90,7 +92,7 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "workflow": { "type": "string", "enum": ["data-prep", "time-series", "feature-engineering", "modeling", "math-opt", "dspy"] },
+                    "workflow": { "type": "string", "enum": workflow_enum },
                     "paths": { "type": "array", "items": { "type": "string" } }
                 },
                 "required": ["workflow", "paths"]
@@ -146,48 +148,10 @@ fn handle_tool_call(params: &Value) -> Result<Value> {
         .unwrap_or_else(|| json!({}));
 
     let text = match name {
-        "workflow_survey" => {
-            let wf_str = args
-                .get("workflow")
-                .and_then(Value::as_str)
-                .ok_or_else(|| anyhow::anyhow!("workflow_survey requires `workflow`"))?;
-            let wf = WorkflowKind::ALL
-                .iter()
-                .copied()
-                .find(|w| w.as_str() == wf_str)
-                .ok_or_else(|| anyhow::anyhow!("unknown workflow '{wf_str}'"))?;
-            let paths = string_list(&args, "paths");
-            serde_json::to_string_pretty(&survey_workflow(wf, &paths)?)?
-        }
-        "audit_project" => {
-            let paths = string_list(&args, "paths");
-            let db = args
-                .get("db")
-                .and_then(Value::as_str)
-                .unwrap_or(".xpo/ledger.sqlite");
-            serde_json::to_string_pretty(&audit_project(&paths, Path::new(db))?)?
-        }
-        "quest_plan" => {
-            let goal = args
-                .get("goal")
-                .and_then(Value::as_str)
-                .ok_or_else(|| anyhow::anyhow!("quest_plan requires `goal`"))?;
-            let paths = string_list(&args, "paths");
-            serde_json::to_string_pretty(&plan_quest(goal, &paths))?
-        }
-        "workflow_catalog" => {
-            let catalog = Catalog::load()?;
-            if let Some(wf_str) = args.get("workflow").and_then(Value::as_str) {
-                let wf = WorkflowKind::ALL
-                    .iter()
-                    .copied()
-                    .find(|w| w.as_str() == wf_str)
-                    .ok_or_else(|| anyhow::anyhow!("unknown workflow '{wf_str}'"))?;
-                serde_json::to_string_pretty(catalog.workflow(wf))?
-            } else {
-                serde_json::to_string_pretty(catalog)?
-            }
-        }
+        "workflow_survey" => call_workflow_survey(&args)?,
+        "audit_project" => call_audit_project(&args)?,
+        "quest_plan" => call_quest_plan(&args)?,
+        "workflow_catalog" => call_workflow_catalog(&args)?,
         other => anyhow::bail!("xpo-mcp: unknown tool '{other}'"),
     };
 
@@ -196,13 +160,60 @@ fn handle_tool_call(params: &Value) -> Result<Value> {
     }))
 }
 
-fn string_list(args: &Value, key: &str) -> Vec<PathBuf> {
-    args.get(key)
-        .and_then(Value::as_array)
-        .map_or_default(|arr| {
-            arr.iter()
-                .filter_map(Value::as_str)
-                .map(PathBuf::from)
-                .collect()
-        })
+fn call_workflow_survey(args: &Value) -> Result<String> {
+    let wf_str = args
+        .get("workflow")
+        .and_then(Value::as_str)
+        .ok_or_else(|| anyhow::anyhow!("xpo-mcp: workflow_survey requires `workflow`"))?;
+    let wf = WorkflowKind::from_str(wf_str)?;
+    let paths = parse_path_list(args, "paths")?;
+    Ok(serde_json::to_string_pretty(&survey_workflow(wf, &paths)?)?)
+}
+
+fn call_audit_project(args: &Value) -> Result<String> {
+    let paths = parse_path_list(args, "paths")?;
+    let db = args
+        .get("db")
+        .and_then(Value::as_str)
+        .unwrap_or(".xpo/ledger.sqlite");
+    Ok(serde_json::to_string_pretty(&audit_project(
+        &paths,
+        Path::new(db),
+    )?)?)
+}
+
+fn call_quest_plan(args: &Value) -> Result<String> {
+    let goal = args
+        .get("goal")
+        .and_then(Value::as_str)
+        .ok_or_else(|| anyhow::anyhow!("xpo-mcp: quest_plan requires `goal`"))?;
+    let paths = parse_path_list(args, "paths")?;
+    Ok(serde_json::to_string_pretty(&plan_quest(goal, &paths))?)
+}
+
+fn call_workflow_catalog(args: &Value) -> Result<String> {
+    let catalog = Catalog::load()?;
+    if let Some(wf_str) = args.get("workflow").and_then(Value::as_str) {
+        let wf = WorkflowKind::from_str(wf_str)?;
+        Ok(serde_json::to_string_pretty(catalog.workflow(wf))?)
+    } else {
+        Ok(serde_json::to_string_pretty(catalog)?)
+    }
+}
+
+fn parse_path_list(args: &Value, key: &str) -> Result<Vec<PathBuf>> {
+    let Some(raw) = args.get(key) else {
+        return Ok(Vec::new());
+    };
+    let arr = raw
+        .as_array()
+        .ok_or_else(|| anyhow::anyhow!("xpo-mcp: `{key}` must be an array of path strings"))?;
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        let s = item
+            .as_str()
+            .ok_or_else(|| anyhow::anyhow!("xpo-mcp: `{key}` entries must be strings"))?;
+        out.push(PathBuf::from(s));
+    }
+    Ok(out)
 }

@@ -560,7 +560,7 @@ fn open_store(location: &Location) -> Result<Connection, DbError> {
 /// A `duroxide` provider over one SQLite connection, schema-compatible with
 /// `duroxide::providers::sqlite::SqliteProvider`.
 #[derive(Clone)]
-pub(crate) struct RusqliteProvider {
+pub struct RusqliteProvider {
     conn: Arc<Mutex<Connection>>,
 }
 
@@ -579,7 +579,13 @@ impl RusqliteProvider {
     /// # Errors
     ///
     /// Returns an error when the file cannot be opened or its schema cannot be created.
-    pub(crate) async fn new(database_url: &str) -> anyhow::Result<Self> {
+    /// Opens or creates a SQLite database at `database_url` and applies the 13 `duroxide` 0.2.1 migrations.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the SQLite URL cannot be parsed, the file cannot be opened,
+    /// or schema migration fails.
+    pub async fn new(database_url: &str) -> anyhow::Result<Self> {
         let location = Location::parse(database_url)?;
         let conn = tokio::task::spawn_blocking(move || open_store(&location)).await??;
         Ok(Self {

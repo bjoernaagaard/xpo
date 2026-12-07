@@ -1,8 +1,9 @@
-//! Discoverable CLI surface for `xpo`.
+//! Discoverable CLI surface and stdout formatting for `xpo`.
+//!
+//! Strictly sits at the top of the module dependency graph; no domain module imports `cli`.
 
-use std::fs;
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anstyle::{AnsiColor, Style};
 use anyhow::{Context as _, Result};
@@ -10,32 +11,57 @@ use clap::{Parser, Subcommand, ValueEnum};
 use duroxide::providers::ProviderAdmin as _;
 use serde::Serialize;
 
-use crate::catalog::{Catalog, WorkflowKind};
+use crate::audit::audit_project;
+use crate::catalog::{Catalog, WorkflowKind, ensure_parent_dir};
+use crate::ledger::{FinishMode, finish_run, load_run, record_answer, start_run, survey_workflow};
+use crate::mcp::run_mcp_server;
+use crate::quest::plan_quest;
 use crate::rusqlite_provider::RusqliteProvider;
+use crate::sidecar::{build_sidecar_json, write_sidecar_file};
 
-/// Output format across every `xpo` command.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
-pub enum OutputFormat {
+enum OutputFormat {
     #[default]
     Text,
     Json,
 }
 
-/// Top-level `xpo` command-line interface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum CliWorkflow {
+    DataPrep,
+    TimeSeries,
+    FeatureEngineering,
+    Modeling,
+    MathOpt,
+    Dspy,
+}
+
+impl From<CliWorkflow> for WorkflowKind {
+    fn from(value: CliWorkflow) -> Self {
+        match value {
+            CliWorkflow::DataPrep => Self::DataPrep,
+            CliWorkflow::TimeSeries => Self::TimeSeries,
+            CliWorkflow::FeatureEngineering => Self::FeatureEngineering,
+            CliWorkflow::Modeling => Self::Modeling,
+            CliWorkflow::MathOpt => Self::MathOpt,
+            CliWorkflow::Dspy => Self::Dspy,
+        }
+    }
+}
+
 #[derive(Debug, Parser)]
 #[command(
     name = "xpo",
     version,
     about = "Durable Duroxide analysis and workflow orchestrator for data prep, time series, feature engineering, modeling, math opt, and DSPy"
 )]
-pub struct Cli {
+struct Cli {
     #[command(subcommand)]
-    pub command: Command,
+    command: Command,
 }
 
-/// Top-level subcommands exposed by `xpo`.
 #[derive(Debug, Subcommand)]
-pub enum Command {
+enum Command {
     /// Run a domain analysis workflow (`survey`, `start`, `status`, `answer`, `finish`).
     Workflow(WorkflowArgs),
     /// Run a unified multi-workflow audit composing `xpd check`, all 6 workflow surveys, and SQLite ledger debt.
@@ -54,20 +80,18 @@ pub enum Command {
     Mcp,
 }
 
-/// Arguments for `xpo workflow`.
 #[derive(Debug, clap::Args)]
-pub struct WorkflowArgs {
+struct WorkflowArgs {
     #[command(subcommand)]
-    pub action: WorkflowAction,
+    action: WorkflowAction,
 }
 
-/// Lifecycle actions on a durable workflow ledger.
 #[derive(Debug, Subcommand)]
-pub enum WorkflowAction {
+enum WorkflowAction {
     /// Survey Python files for domain-specific findings and catalog questions without mutating the ledger.
     Survey {
         #[arg(value_enum)]
-        workflow: WorkflowKind,
+        workflow: CliWorkflow,
         paths: Vec<PathBuf>,
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
@@ -75,7 +99,7 @@ pub enum WorkflowAction {
     /// Start a durable Duroxide-backed ledger run in SQLite.
     Start {
         #[arg(value_enum)]
-        workflow: WorkflowKind,
+        workflow: CliWorkflow,
         paths: Vec<PathBuf>,
         #[arg(long, default_value = ".xpo/ledger.sqlite")]
         db: PathBuf,
@@ -112,53 +136,48 @@ pub enum WorkflowAction {
     },
 }
 
-/// Arguments for `xpo audit`.
 #[derive(Debug, clap::Args)]
-pub struct AuditArgs {
+struct AuditArgs {
     /// Files or directories to audit across `xpd` and all 6 `xpo` workflows.
-    pub paths: Vec<PathBuf>,
+    paths: Vec<PathBuf>,
     /// SQLite ledger database path for open-debt inspection.
     #[arg(long, default_value = ".xpo/ledger.sqlite")]
-    pub db: PathBuf,
+    db: PathBuf,
     /// Output format (`text` or `json`).
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
-    pub format: OutputFormat,
+    format: OutputFormat,
 }
 
-/// Arguments for `xpo quest`.
 #[derive(Debug, clap::Args)]
-pub struct QuestArgs {
+struct QuestArgs {
     /// Plain-language goal to route across `xpd`, `xpo`, and `xpv`.
-    pub goal: String,
+    goal: String,
     /// Optional target paths referenced in emitted commands.
     #[arg(long)]
-    pub paths: Vec<PathBuf>,
+    paths: Vec<PathBuf>,
     /// Output format (`text` or `json`).
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
-    pub format: OutputFormat,
+    format: OutputFormat,
 }
 
-/// Arguments for `xpo catalog`.
 #[derive(Debug, clap::Args)]
-pub struct CatalogArgs {
+struct CatalogArgs {
     /// Optional workflow slug to inspect in detail.
     #[arg(value_enum)]
-    pub workflow: Option<WorkflowKind>,
+    workflow: Option<CliWorkflow>,
     /// Output format (`text` or `json`).
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
-    pub format: OutputFormat,
+    format: OutputFormat,
 }
 
-/// Arguments for `xpo provider`.
 #[derive(Debug, clap::Args)]
-pub struct ProviderArgs {
+struct ProviderArgs {
     #[command(subcommand)]
-    pub action: ProviderAction,
+    action: ProviderAction,
 }
 
-/// Provider administration subcommands.
 #[derive(Debug, Subcommand)]
-pub enum ProviderAction {
+enum ProviderAction {
     /// Open/migrate a SQLite database with the Duroxide `RusqliteProvider` and verify health.
     Check {
         #[arg(long, default_value = ".xpo/ledger.sqlite")]
@@ -168,18 +187,16 @@ pub enum ProviderAction {
     },
 }
 
-/// Arguments for `xpo commands`.
 #[derive(Debug, clap::Args)]
-pub struct CommandsArgs {
+struct CommandsArgs {
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
-    pub format: OutputFormat,
+    format: OutputFormat,
 }
 
-/// Arguments for `xpo sidecar`.
 #[derive(Debug, clap::Args)]
-pub struct SidecarArgs {
+struct SidecarArgs {
     #[arg(long)]
-    pub out: Option<PathBuf>,
+    out: Option<PathBuf>,
 }
 
 #[derive(Debug, Serialize)]
@@ -189,168 +206,299 @@ struct CommandSpec {
     example: &'static str,
 }
 
-/// Runs `xpo commands`.
-pub fn run_commands(args: &CommandsArgs) -> Result<()> {
-    let specs = vec![
-        CommandSpec {
-            name: "workflow",
-            summary: "Survey, start, inspect, answer, or finish a durable Duroxide workflow ledger",
-            example: "xpo workflow start time-series forecast.py --format json",
-        },
-        CommandSpec {
-            name: "audit",
-            summary: "Run unified multi-workflow audit composing xpd check, 6 workflow surveys, and ledger debt",
-            example: "xpo audit src/ --format json",
-        },
-        CommandSpec {
-            name: "quest",
-            summary: "Route a goal across xpd (static), xpo (workflows), and xpv (visual presentation)",
-            example: "xpo quest \"forecast demand and verify chart\" --paths src/ --format json",
-        },
-        CommandSpec {
-            name: "catalog",
-            summary: "Inspect embedded catalogs for all 6 domain workflows and 7 analysis playbooks",
-            example: "xpo catalog time-series --format json",
-        },
-        CommandSpec {
-            name: "provider",
-            summary: "Initialize and verify the bundled Duroxide SQLite provider",
-            example: "xpo provider check --db .xpo/ledger.sqlite --format json",
-        },
-        CommandSpec {
-            name: "commands",
-            summary: "Emit machine-readable CLI capability manifest for coding agents",
-            example: "xpo commands --format json",
-        },
-        CommandSpec {
-            name: "sidecar",
-            summary: "Export schema_version 2 sidecar index JSON for xpd find --index",
-            example: "xpo sidecar --out ~/.local/share/xpd/indexes.d/xpo.json",
-        },
-        CommandSpec {
-            name: "mcp",
-            summary: "Run stdio JSON-RPC 2.0 MCP server exposing workflow_survey, audit_project, quest_plan, and workflow_catalog",
-            example: "xpo mcp",
-        },
-    ];
+const COMMAND_SPECS: &[CommandSpec] = &[
+    CommandSpec {
+        name: "workflow",
+        summary: "Survey, start, inspect, answer, or finish a durable Duroxide workflow ledger",
+        example: "xpo workflow start time-series forecast.py --format json",
+    },
+    CommandSpec {
+        name: "audit",
+        summary: "Run unified multi-workflow audit composing xpd check, 6 workflow surveys, and ledger debt",
+        example: "xpo audit src/ --format json",
+    },
+    CommandSpec {
+        name: "quest",
+        summary: "Route a goal across xpd (static), xpo (workflows), and xpv (visual presentation)",
+        example: "xpo quest \"forecast demand and verify chart\" --paths src/ --format json",
+    },
+    CommandSpec {
+        name: "catalog",
+        summary: "Inspect embedded catalogs for all 6 domain workflows and 7 analysis playbooks",
+        example: "xpo catalog time-series --format json",
+    },
+    CommandSpec {
+        name: "provider",
+        summary: "Initialize and verify the bundled Duroxide SQLite provider",
+        example: "xpo provider check --db .xpo/ledger.sqlite --format json",
+    },
+    CommandSpec {
+        name: "commands",
+        summary: "Emit machine-readable CLI capability manifest for coding agents",
+        example: "xpo commands --format json",
+    },
+    CommandSpec {
+        name: "sidecar",
+        summary: "Export schema_version 2 sidecar index JSON for xpd find --index",
+        example: "xpo sidecar --out ~/.local/share/xpd/indexes.d/xpo.json",
+    },
+    CommandSpec {
+        name: "mcp",
+        summary: "Run stdio JSON-RPC 2.0 MCP server exposing workflow_survey, audit_project, quest_plan, and workflow_catalog",
+        example: "xpo mcp",
+    },
+];
+
+/// Parses CLI arguments and executes the selected `xpo` subcommand.
+pub(crate) async fn run() -> Result<()> {
+    let cli = Cli::parse();
+    match &cli.command {
+        Command::Commands(args) => handle_commands(args),
+        Command::Catalog(args) => handle_catalog(args),
+        Command::Provider(args) => handle_provider(args).await,
+        Command::Workflow(args) => handle_workflow(args).await,
+        Command::Audit(args) => handle_audit(args),
+        Command::Quest(args) => handle_quest(args),
+        Command::Sidecar(args) => handle_sidecar(args),
+        Command::Mcp => run_mcp_server(),
+    }
+}
+
+fn emit_output<T: Serialize>(
+    value: &T,
+    format: OutputFormat,
+    render_text: impl FnOnce() -> String,
+) -> Result<()> {
     let mut out = anstream::stdout().lock();
-    match args.format {
-        OutputFormat::Json => {
-            let payload = serde_json::json!({
-                "schema_version": 1,
-                "name": "xpo",
-                "version": env!("CARGO_PKG_VERSION"),
-                "commands": specs,
-            });
-            writeln!(out, "{}", serde_json::to_string_pretty(&payload)?)?;
-        }
-        OutputFormat::Text => {
-            let bold = Style::new().bold().fg_color(Some(AnsiColor::Cyan.into()));
-            let reset = Style::new();
-            writeln!(
-                out,
-                "{bold}xpo {}{reset} — durable Duroxide analysis orchestrator",
-                env!("CARGO_PKG_VERSION")
-            )?;
-            for s in specs {
-                writeln!(out, "  {:10} {}", s.name, s.summary)?;
-            }
-        }
+    match format {
+        OutputFormat::Json => writeln!(out, "{}", serde_json::to_string_pretty(value)?)?,
+        OutputFormat::Text => writeln!(out, "{}", render_text())?,
     }
     Ok(())
 }
 
-/// Runs `xpo catalog`.
-pub fn run_catalog(args: &CatalogArgs) -> Result<()> {
+fn handle_commands(args: &CommandsArgs) -> Result<()> {
+    let payload = serde_json::json!({
+        "schema_version": 1,
+        "name": "xpo",
+        "version": env!("CARGO_PKG_VERSION"),
+        "commands": COMMAND_SPECS,
+    });
+    emit_output(&payload, args.format, || {
+        let bold = Style::new().bold().fg_color(Some(AnsiColor::Cyan.into()));
+        let reset = Style::new();
+        let mut lines = vec![format!(
+            "{bold}xpo {}{reset} — durable Duroxide analysis orchestrator",
+            env!("CARGO_PKG_VERSION")
+        )];
+        for spec in COMMAND_SPECS {
+            lines.push(format!("  {:10} {}", spec.name, spec.summary));
+        }
+        lines.join("\n")
+    })
+}
+
+fn handle_catalog(args: &CatalogArgs) -> Result<()> {
     let catalog = Catalog::load()?;
-    let mut out = anstream::stdout().lock();
-    if let Some(kind) = args.workflow {
-        let wf = catalog.workflow(kind);
-        match args.format {
-            OutputFormat::Json => writeln!(out, "{}", serde_json::to_string_pretty(wf)?)?,
-            OutputFormat::Text => {
-                writeln!(
-                    out,
-                    "{} — {} ({} facts, {} questions, script: {})",
-                    wf.slug,
-                    wf.summary,
-                    wf.facts.len(),
-                    wf.questions.len(),
-                    wf.facts_script
-                )?;
-                for q in &wf.questions {
-                    writeln!(out, "  {:24} {}", q.id, q.prompt())?;
-                }
+    if let Some(cli_wf) = args.workflow {
+        let wf = catalog.workflow(cli_wf.into());
+        return emit_output(wf, args.format, || {
+            let mut lines = vec![format!(
+                "{} — {} ({} facts, {} questions, script: {})",
+                wf.slug,
+                wf.summary,
+                wf.facts.len(),
+                wf.questions.len(),
+                wf.facts_script
+            )];
+            for q in &wf.questions {
+                lines.push(format!("  {:24} {}", q.id, q.prompt()));
             }
-        }
-        return Ok(());
+            lines.join("\n")
+        });
     }
-    match args.format {
-        OutputFormat::Json => writeln!(out, "{}", serde_json::to_string_pretty(catalog)?)?,
-        OutputFormat::Text => {
-            writeln!(
-                out,
-                "xpo catalog: {} workflows, {} playbooks",
-                catalog.workflows.len(),
-                catalog.playbooks.len()
-            )?;
-            for wf in &catalog.workflows {
-                writeln!(
-                    out,
-                    "  {:20} {} facts, {} questions — {}",
-                    wf.slug,
-                    wf.facts.len(),
-                    wf.questions.len(),
-                    wf.summary
-                )?;
-            }
+    emit_output(catalog, args.format, || {
+        let mut lines = vec![format!(
+            "xpo catalog: {} workflows, {} playbooks",
+            catalog.workflows.len(),
+            catalog.playbooks.len()
+        )];
+        for wf in &catalog.workflows {
+            lines.push(format!(
+                "  {:20} {} facts, {} questions — {}",
+                wf.slug,
+                wf.facts.len(),
+                wf.questions.len(),
+                wf.summary
+            ));
         }
-    }
-    Ok(())
+        lines.join("\n")
+    })
 }
 
-/// Runs `xpo provider`.
-pub async fn run_provider(args: &ProviderArgs) -> Result<()> {
+async fn handle_provider(args: &ProviderArgs) -> Result<()> {
     match &args.action {
-        ProviderAction::Check { db, format } => {
-            if let Some(parent) = db.parent()
-                && !parent.as_os_str().is_empty()
-            {
-                fs::create_dir_all(parent)
-                    .with_context(|| format!("failed to create directory {}", parent.display()))?;
-            }
-            let url = format!("sqlite:{}?mode=rwc", db.display());
-            let provider = RusqliteProvider::new(&url)
-                .await
-                .with_context(|| format!("xpo-provider: failed to open {url}"))?;
-            let metrics = provider
-                .get_system_metrics()
-                .await
-                .map_err(|e| anyhow::anyhow!("xpo-provider: metrics check failed: {e}"))?;
-            let mut out = anstream::stdout().lock();
-            match format {
-                OutputFormat::Json => {
-                    let payload = serde_json::json!({
-                        "schema_version": 1,
-                        "provider": "rusqlite",
-                        "ok": true,
-                        "db": db.display().to_string(),
-                        "total_instances": metrics.total_instances,
-                        "running_instances": metrics.running_instances,
-                    });
-                    writeln!(out, "{}", serde_json::to_string_pretty(&payload)?)?;
-                }
-                OutputFormat::Text => {
-                    writeln!(
-                        out,
-                        "rusqlite provider ok: {} (instances: {}, running: {})",
-                        db.display(),
-                        metrics.total_instances,
-                        metrics.running_instances
-                    )?;
-                }
-            }
-            Ok(())
+        ProviderAction::Check { db, format } => check_provider(db, *format).await,
+    }
+}
+
+async fn check_provider(db: &Path, format: OutputFormat) -> Result<()> {
+    ensure_parent_dir(db)?;
+    let url = format!("sqlite:{}?mode=rwc", db.display());
+    let provider = RusqliteProvider::new(&url)
+        .await
+        .with_context(|| format!("xpo-provider: failed to open {url}"))?;
+    let metrics = provider
+        .get_system_metrics()
+        .await
+        .map_err(|e| anyhow::anyhow!("xpo-provider: metrics check failed: {e}"))?;
+    let payload = serde_json::json!({
+        "schema_version": 1,
+        "provider": "rusqlite",
+        "ok": true,
+        "db": db.display().to_string(),
+        "total_instances": metrics.total_instances,
+        "running_instances": metrics.running_instances,
+    });
+    emit_output(&payload, format, || {
+        format!(
+            "rusqlite provider ok: {} (instances: {}, running: {})",
+            db.display(),
+            metrics.total_instances,
+            metrics.running_instances
+        )
+    })
+}
+
+async fn handle_workflow(args: &WorkflowArgs) -> Result<()> {
+    match &args.action {
+        WorkflowAction::Survey {
+            workflow,
+            paths,
+            format,
+        } => {
+            let report = survey_workflow((*workflow).into(), paths)?;
+            emit_output(&report, *format, || {
+                format!(
+                    "xpo survey {} — {} files, {} findings, {} questions",
+                    report.workflow.as_str(),
+                    report.files_scanned,
+                    report.findings.len(),
+                    report.open_questions.len()
+                )
+            })
         }
+        WorkflowAction::Start {
+            workflow,
+            paths,
+            db,
+            format,
+        } => {
+            let state = start_run((*workflow).into(), paths, db).await?;
+            emit_output(&state, *format, || {
+                format!(
+                    "started {} run {} ({} findings, {} questions)",
+                    state.workflow.as_str(),
+                    state.run_id,
+                    state.findings.len(),
+                    state.open_questions.len()
+                )
+            })
+        }
+        WorkflowAction::Status { run_id, db, format } => {
+            let state = load_run(run_id, db)?;
+            emit_output(&state, *format, || {
+                format!(
+                    "run {} [{}] ({}): {} findings, {}/{} questions answered",
+                    state.run_id,
+                    state.status.as_str(),
+                    state.workflow.as_str(),
+                    state.findings.len(),
+                    state.answers.len(),
+                    state.open_questions.len() + state.answers.len()
+                )
+            })
+        }
+        WorkflowAction::Answer {
+            run_id,
+            question_id,
+            reason,
+            db,
+            format,
+        } => {
+            let state = record_answer(run_id, question_id, reason, db)?;
+            emit_output(&state, *format, || {
+                format!(
+                    "recorded answer for {question_id} on run {} ({} open questions left)",
+                    state.run_id,
+                    state.open_questions.len()
+                )
+            })
+        }
+        WorkflowAction::Finish {
+            run_id,
+            force,
+            db,
+            format,
+        } => {
+            let mode = if *force {
+                FinishMode::Force
+            } else {
+                FinishMode::Strict
+            };
+            let state = finish_run(run_id, mode, db)?;
+            emit_output(&state, *format, || {
+                format!("finished run {} [{}]", state.run_id, state.status.as_str())
+            })
+        }
+    }
+}
+
+fn handle_audit(args: &AuditArgs) -> Result<()> {
+    let report = audit_project(&args.paths, &args.db)?;
+    emit_output(&report, args.format, || {
+        let mut lines = vec![format!(
+            "xpo audit: xpd_check={} ({} findings), workflow_findings={}, open_runs={}, unanswered_questions={}",
+            if report.xpd_check.ok { "ok" } else { "err" },
+            report.xpd_check.findings_count,
+            report.workflow_findings_total,
+            report.ledger_debt.open_runs,
+            report.ledger_debt.unanswered_questions
+        )];
+        for wf in &report.workflows {
+            if !wf.findings.is_empty() {
+                lines.push(format!(
+                    "  {}: {} findings ({} files)",
+                    wf.workflow.as_str(),
+                    wf.findings.len(),
+                    wf.files_scanned
+                ));
+            }
+        }
+        lines.join("\n")
+    })
+}
+
+fn handle_quest(args: &QuestArgs) -> Result<()> {
+    let plan = plan_quest(&args.goal, &args.paths);
+    emit_output(&plan, args.format, || {
+        let mut lines = vec![format!("xpo quest: {}", plan.goal)];
+        for step in &plan.steps {
+            lines.push(format!(
+                "  {}. [{}] {}\n     {}",
+                step.order, step.tool, step.command, step.reason
+            ));
+        }
+        lines.join("\n")
+    })
+}
+
+fn handle_sidecar(args: &SidecarArgs) -> Result<()> {
+    if let Some(path) = &args.out {
+        write_sidecar_file(path)
+    } else {
+        let mut out = anstream::stdout().lock();
+        writeln!(out, "{}", build_sidecar_json()?)?;
+        Ok(())
     }
 }

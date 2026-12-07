@@ -2,13 +2,12 @@
 //! sidecar index JSON consumable by `xpd find --index` and `$XDG_DATA_HOME/xpd/indexes.d/`.
 
 use std::fs;
-use std::io::Write as _;
+use std::path::Path;
 
 use anyhow::{Context as _, Result};
 use serde::Serialize;
 
-use crate::catalog::Catalog;
-use crate::cli::SidecarArgs;
+use crate::catalog::{Catalog, ensure_parent_dir};
 
 #[derive(Debug, Serialize)]
 struct SidecarEntry {
@@ -30,7 +29,7 @@ struct SidecarIndex {
 }
 
 /// Builds the full `xpo` sidecar index JSON string.
-pub fn build_sidecar_json() -> Result<String> {
+pub(crate) fn build_sidecar_json() -> Result<String> {
     let catalog = Catalog::load()?;
     let mut entries = Vec::with_capacity(catalog.playbooks.len() + catalog.workflows.len());
     for pb in &catalog.playbooks {
@@ -64,20 +63,10 @@ pub fn build_sidecar_json() -> Result<String> {
     serde_json::to_string_pretty(&index).context("xpo-sidecar: failed to serialize sidecar JSON")
 }
 
-/// Runs `xpo sidecar`.
-pub fn run_sidecar(args: &SidecarArgs) -> Result<()> {
+/// Writes the `xpo` sidecar index JSON to `path`, creating parent directories when needed.
+pub(crate) fn write_sidecar_file(path: &Path) -> Result<()> {
     let json = build_sidecar_json()?;
-    if let Some(path) = &args.out {
-        if let Some(parent) = path.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(path, &json)
-            .with_context(|| format!("xpo-sidecar: failed to write {}", path.display()))?;
-    } else {
-        let mut out = anstream::stdout().lock();
-        writeln!(out, "{json}")?;
-    }
-    Ok(())
+    ensure_parent_dir(path)?;
+    fs::write(path, &json)
+        .with_context(|| format!("xpo-sidecar: failed to write {}", path.display()))
 }
