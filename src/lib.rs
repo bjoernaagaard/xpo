@@ -3,6 +3,7 @@
 
 pub mod catalog;
 pub mod cli;
+pub mod domains;
 pub mod ledger;
 #[expect(
     dead_code,

@@ -16,6 +16,7 @@ use uuid::Uuid;
 
 use crate::catalog::{Catalog, WorkflowKind};
 use crate::cli::{OutputFormat, WorkflowAction, WorkflowArgs};
+use crate::domains::scan_workflow;
 use crate::rusqlite_provider::RusqliteProvider;
 
 /// One mechanical finding detected during a workflow survey.
@@ -116,7 +117,7 @@ pub fn survey_workflow(workflow: WorkflowKind, paths: &[PathBuf]) -> Result<Surv
     let catalog = Catalog::load()?;
     let wf = catalog.workflow(workflow);
     let files = collect_python_files(paths);
-    let findings = Vec::new();
+    let findings = scan_workflow(workflow, &files);
     let open_questions = wf
         .questions
         .iter()
