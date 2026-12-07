@@ -1,4 +1,4 @@
-//! Exports `xpa`'s 7 analysis playbooks and 6 domain workflow catalogs as a `schema_version: 2`
+//! Exports `xpo`'s 7 analysis playbooks and 6 domain workflow catalogs as a `schema_version: 2`
 //! sidecar index JSON consumable by `xpd find --index` and `$XDG_DATA_HOME/xpd/indexes.d/`.
 
 use std::fs;
@@ -29,15 +29,15 @@ struct SidecarIndex {
     entries: Vec<SidecarEntry>,
 }
 
-/// Builds the full `xpa` sidecar index JSON string.
+/// Builds the full `xpo` sidecar index JSON string.
 pub fn build_sidecar_json() -> Result<String> {
     let catalog = Catalog::load()?;
     let mut entries = Vec::with_capacity(catalog.playbooks.len() + catalog.workflows.len());
     for pb in &catalog.playbooks {
         entries.push(SidecarEntry {
             kind: "recipe",
-            package: "xpa",
-            name: format!("xpa/recipe/{}", pb.slug),
+            package: "xpo",
+            name: format!("xpo/recipe/{}", pb.slug),
             summary: format!("{} — {}", pb.title, pb.summary),
             parameters: Vec::new(),
             members: Vec::new(),
@@ -47,9 +47,9 @@ pub fn build_sidecar_json() -> Result<String> {
     for wf in &catalog.workflows {
         entries.push(SidecarEntry {
             kind: "recipe",
-            package: "xpa",
-            name: format!("xpa/workflow/{}", wf.slug),
-            summary: format!("xpa workflow {} — {}", wf.slug, wf.summary),
+            package: "xpo",
+            name: format!("xpo/workflow/{}", wf.slug),
+            summary: format!("xpo workflow {} — {}", wf.slug, wf.summary),
             parameters: Vec::new(),
             members: Vec::new(),
             rules: wf.questions.iter().map(|q| q.id.clone()).collect(),
@@ -57,14 +57,14 @@ pub fn build_sidecar_json() -> Result<String> {
     }
     let index = SidecarIndex {
         schema_version: 2,
-        package: "xpa",
+        package: "xpo",
         version: env!("CARGO_PKG_VERSION"),
         entries,
     };
-    serde_json::to_string_pretty(&index).context("xpa-sidecar: failed to serialize sidecar JSON")
+    serde_json::to_string_pretty(&index).context("xpo-sidecar: failed to serialize sidecar JSON")
 }
 
-/// Runs `xpa sidecar`.
+/// Runs `xpo sidecar`.
 pub fn run_sidecar(args: &SidecarArgs) -> Result<()> {
     let json = build_sidecar_json()?;
     if let Some(path) = &args.out {
@@ -74,7 +74,7 @@ pub fn run_sidecar(args: &SidecarArgs) -> Result<()> {
             fs::create_dir_all(parent)?;
         }
         fs::write(path, &json)
-            .with_context(|| format!("xpa-sidecar: failed to write {}", path.display()))?;
+            .with_context(|| format!("xpo-sidecar: failed to write {}", path.display()))?;
     } else {
         let mut out = anstream::stdout().lock();
         writeln!(out, "{json}")?;

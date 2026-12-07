@@ -1,20 +1,20 @@
 [package]
-name = "xpa"
+name = "xpo"
 version = "0.1.0"
 edition = "2024"
 description = "Durable Duroxide analysis and workflow orchestrator for data preparation, time series, feature engineering, modeling, math optimization, and DSPy"
 license = "MIT"
-repository = "https://git.cafe/dynd/xpa"
+repository = "https://git.cafe/dynd/xpo"
 readme = "README.md"
 keywords = ["duroxide", "ml", "data-science", "workflows", "agents"]
 categories = ["command-line-utilities", "development-tools"]
 
 [lib]
-name = "xpa"
+name = "xpo"
 path = "src/lib.rs"
 
 [[bin]]
-name = "xpa"
+name = "xpo"
 path = "src/main.rs"
 
 [dependencies]

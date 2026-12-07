@@ -1,4 +1,4 @@
-//! Discoverable CLI surface for `xpa`.
+//! Discoverable CLI surface for `xpo`.
 
 use std::fs;
 use std::io::Write as _;
@@ -13,7 +13,7 @@ use serde::Serialize;
 use crate::catalog::{Catalog, WorkflowKind};
 use crate::rusqlite_provider::RusqliteProvider;
 
-/// Output format across every `xpa` command.
+/// Output format across every `xpo` command.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
 pub enum OutputFormat {
     #[default]
@@ -21,10 +21,10 @@ pub enum OutputFormat {
     Json,
 }
 
-/// Top-level `xpa` command-line interface.
+/// Top-level `xpo` command-line interface.
 #[derive(Debug, Parser)]
 #[command(
-    name = "xpa",
+    name = "xpo",
     version,
     about = "Durable Duroxide analysis and workflow orchestrator for data prep, time series, feature engineering, modeling, math opt, and DSPy"
 )]
@@ -33,14 +33,14 @@ pub struct Cli {
     pub command: Command,
 }
 
-/// Top-level subcommands exposed by `xpa`.
+/// Top-level subcommands exposed by `xpo`.
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Run a domain analysis workflow (`survey`, `start`, `status`, `answer`, `finish`).
     Workflow(WorkflowArgs),
     /// Run a unified multi-workflow audit composing `xpd check`, all 6 workflow surveys, and SQLite ledger debt.
     Audit(AuditArgs),
-    /// Route an analysis goal across `xpd`, `xpa`, and `xpv` with concrete next commands.
+    /// Route an analysis goal across `xpd`, `xpo`, and `xpv` with concrete next commands.
     Quest(QuestArgs),
     /// Inspect the embedded 6 workflow catalogs and 7 analysis playbooks.
     Catalog(CatalogArgs),
@@ -54,7 +54,7 @@ pub enum Command {
     Mcp,
 }
 
-/// Arguments for `xpa workflow`.
+/// Arguments for `xpo workflow`.
 #[derive(Debug, clap::Args)]
 pub struct WorkflowArgs {
     #[command(subcommand)]
@@ -77,7 +77,7 @@ pub enum WorkflowAction {
         #[arg(value_enum)]
         workflow: WorkflowKind,
         paths: Vec<PathBuf>,
-        #[arg(long, default_value = ".xpa/ledger.sqlite")]
+        #[arg(long, default_value = ".xpo/ledger.sqlite")]
         db: PathBuf,
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
@@ -85,7 +85,7 @@ pub enum WorkflowAction {
     /// Inspect an existing durable ledger run.
     Status {
         run_id: String,
-        #[arg(long, default_value = ".xpa/ledger.sqlite")]
+        #[arg(long, default_value = ".xpo/ledger.sqlite")]
         db: PathBuf,
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
@@ -95,7 +95,7 @@ pub enum WorkflowAction {
         run_id: String,
         question_id: String,
         reason: String,
-        #[arg(long, default_value = ".xpa/ledger.sqlite")]
+        #[arg(long, default_value = ".xpo/ledger.sqlite")]
         db: PathBuf,
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
@@ -105,30 +105,30 @@ pub enum WorkflowAction {
         run_id: String,
         #[arg(long)]
         force: bool,
-        #[arg(long, default_value = ".xpa/ledger.sqlite")]
+        #[arg(long, default_value = ".xpo/ledger.sqlite")]
         db: PathBuf,
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
     },
 }
 
-/// Arguments for `xpa audit`.
+/// Arguments for `xpo audit`.
 #[derive(Debug, clap::Args)]
 pub struct AuditArgs {
-    /// Files or directories to audit across `xpd` and all 6 `xpa` workflows.
+    /// Files or directories to audit across `xpd` and all 6 `xpo` workflows.
     pub paths: Vec<PathBuf>,
     /// SQLite ledger database path for open-debt inspection.
-    #[arg(long, default_value = ".xpa/ledger.sqlite")]
+    #[arg(long, default_value = ".xpo/ledger.sqlite")]
     pub db: PathBuf,
     /// Output format (`text` or `json`).
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
     pub format: OutputFormat,
 }
 
-/// Arguments for `xpa quest`.
+/// Arguments for `xpo quest`.
 #[derive(Debug, clap::Args)]
 pub struct QuestArgs {
-    /// Plain-language goal to route across `xpd`, `xpa`, and `xpv`.
+    /// Plain-language goal to route across `xpd`, `xpo`, and `xpv`.
     pub goal: String,
     /// Optional target paths referenced in emitted commands.
     #[arg(long)]
@@ -138,7 +138,7 @@ pub struct QuestArgs {
     pub format: OutputFormat,
 }
 
-/// Arguments for `xpa catalog`.
+/// Arguments for `xpo catalog`.
 #[derive(Debug, clap::Args)]
 pub struct CatalogArgs {
     /// Optional workflow slug to inspect in detail.
@@ -149,7 +149,7 @@ pub struct CatalogArgs {
     pub format: OutputFormat,
 }
 
-/// Arguments for `xpa provider`.
+/// Arguments for `xpo provider`.
 #[derive(Debug, clap::Args)]
 pub struct ProviderArgs {
     #[command(subcommand)]
@@ -161,21 +161,21 @@ pub struct ProviderArgs {
 pub enum ProviderAction {
     /// Open/migrate a SQLite database with the Duroxide `RusqliteProvider` and verify health.
     Check {
-        #[arg(long, default_value = ".xpa/ledger.sqlite")]
+        #[arg(long, default_value = ".xpo/ledger.sqlite")]
         db: PathBuf,
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
     },
 }
 
-/// Arguments for `xpa commands`.
+/// Arguments for `xpo commands`.
 #[derive(Debug, clap::Args)]
 pub struct CommandsArgs {
     #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
     pub format: OutputFormat,
 }
 
-/// Arguments for `xpa sidecar`.
+/// Arguments for `xpo sidecar`.
 #[derive(Debug, clap::Args)]
 pub struct SidecarArgs {
     #[arg(long)]
@@ -189,48 +189,48 @@ struct CommandSpec {
     example: &'static str,
 }
 
-/// Runs `xpa commands`.
+/// Runs `xpo commands`.
 pub fn run_commands(args: &CommandsArgs) -> Result<()> {
     let specs = vec![
         CommandSpec {
             name: "workflow",
             summary: "Survey, start, inspect, answer, or finish a durable Duroxide workflow ledger",
-            example: "xpa workflow start time-series forecast.py --format json",
+            example: "xpo workflow start time-series forecast.py --format json",
         },
         CommandSpec {
             name: "audit",
             summary: "Run unified multi-workflow audit composing xpd check, 6 workflow surveys, and ledger debt",
-            example: "xpa audit src/ --format json",
+            example: "xpo audit src/ --format json",
         },
         CommandSpec {
             name: "quest",
-            summary: "Route a goal across xpd (static), xpa (workflows), and xpv (visual presentation)",
-            example: "xpa quest \"forecast demand and verify chart\" --paths src/ --format json",
+            summary: "Route a goal across xpd (static), xpo (workflows), and xpv (visual presentation)",
+            example: "xpo quest \"forecast demand and verify chart\" --paths src/ --format json",
         },
         CommandSpec {
             name: "catalog",
             summary: "Inspect embedded catalogs for all 6 domain workflows and 7 analysis playbooks",
-            example: "xpa catalog time-series --format json",
+            example: "xpo catalog time-series --format json",
         },
         CommandSpec {
             name: "provider",
             summary: "Initialize and verify the bundled Duroxide SQLite provider",
-            example: "xpa provider check --db .xpa/ledger.sqlite --format json",
+            example: "xpo provider check --db .xpo/ledger.sqlite --format json",
         },
         CommandSpec {
             name: "commands",
             summary: "Emit machine-readable CLI capability manifest for coding agents",
-            example: "xpa commands --format json",
+            example: "xpo commands --format json",
         },
         CommandSpec {
             name: "sidecar",
             summary: "Export schema_version 2 sidecar index JSON for xpd find --index",
-            example: "xpa sidecar --out ~/.local/share/xpd/indexes.d/xpa.json",
+            example: "xpo sidecar --out ~/.local/share/xpd/indexes.d/xpo.json",
         },
         CommandSpec {
             name: "mcp",
             summary: "Run stdio JSON-RPC 2.0 MCP server exposing workflow_survey, audit_project, quest_plan, and workflow_catalog",
-            example: "xpa mcp",
+            example: "xpo mcp",
         },
     ];
     let mut out = anstream::stdout().lock();
@@ -238,7 +238,7 @@ pub fn run_commands(args: &CommandsArgs) -> Result<()> {
         OutputFormat::Json => {
             let payload = serde_json::json!({
                 "schema_version": 1,
-                "name": "xpa",
+                "name": "xpo",
                 "version": env!("CARGO_PKG_VERSION"),
                 "commands": specs,
             });
@@ -249,7 +249,7 @@ pub fn run_commands(args: &CommandsArgs) -> Result<()> {
             let reset = Style::new();
             writeln!(
                 out,
-                "{bold}xpa {}{reset} — durable Duroxide analysis orchestrator",
+                "{bold}xpo {}{reset} — durable Duroxide analysis orchestrator",
                 env!("CARGO_PKG_VERSION")
             )?;
             for s in specs {
@@ -260,7 +260,7 @@ pub fn run_commands(args: &CommandsArgs) -> Result<()> {
     Ok(())
 }
 
-/// Runs `xpa catalog`.
+/// Runs `xpo catalog`.
 pub fn run_catalog(args: &CatalogArgs) -> Result<()> {
     let catalog = Catalog::load()?;
     let mut out = anstream::stdout().lock();
@@ -290,7 +290,7 @@ pub fn run_catalog(args: &CatalogArgs) -> Result<()> {
         OutputFormat::Text => {
             writeln!(
                 out,
-                "xpa catalog: {} workflows, {} playbooks",
+                "xpo catalog: {} workflows, {} playbooks",
                 catalog.workflows.len(),
                 catalog.playbooks.len()
             )?;
@@ -309,7 +309,7 @@ pub fn run_catalog(args: &CatalogArgs) -> Result<()> {
     Ok(())
 }
 
-/// Runs `xpa provider`.
+/// Runs `xpo provider`.
 pub async fn run_provider(args: &ProviderArgs) -> Result<()> {
     match &args.action {
         ProviderAction::Check { db, format } => {
@@ -322,11 +322,11 @@ pub async fn run_provider(args: &ProviderArgs) -> Result<()> {
             let url = format!("sqlite:{}?mode=rwc", db.display());
             let provider = RusqliteProvider::new(&url)
                 .await
-                .with_context(|| format!("xpa-provider: failed to open {url}"))?;
+                .with_context(|| format!("xpo-provider: failed to open {url}"))?;
             let metrics = provider
                 .get_system_metrics()
                 .await
-                .map_err(|e| anyhow::anyhow!("xpa-provider: metrics check failed: {e}"))?;
+                .map_err(|e| anyhow::anyhow!("xpo-provider: metrics check failed: {e}"))?;
             let mut out = anstream::stdout().lock();
             match format {
                 OutputFormat::Json => {

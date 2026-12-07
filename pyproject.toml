@@ -3,7 +3,7 @@ requires = ["maturin>=1.14,<2.0"]
 build-backend = "maturin"
 
 [project]
-name = "xpa"
+name = "xpo"
 version = "0.1.0"
 description = "Durable Duroxide analysis and workflow orchestrator for data prep, time series, feature engineering, modeling, math opt, and DSPy"
 readme = "README.md"
@@ -13,7 +13,7 @@ dependencies = ["xpd>=9.3.0"]
 keywords = ["duroxide", "ml", "data-science", "workflows", "agents"]
 
 [project.urls]
-Repository = "https://git.cafe/dynd/xpa"
+Repository = "https://git.cafe/dynd/xpo"
 
 [tool.maturin]
 bindings = "bin"

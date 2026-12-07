@@ -1,4 +1,4 @@
-//! Durable SQLite + Duroxide ledger lifecycle for `xpa` analysis workflows.
+//! Durable SQLite + Duroxide ledger lifecycle for `xpo` analysis workflows.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -37,7 +37,7 @@ pub struct OpenQuestion {
     pub prompt: String,
 }
 
-/// Output of a read-only `xpa workflow survey`.
+/// Output of a read-only `xpo workflow survey`.
 #[derive(Debug, Clone, Serialize)]
 pub struct SurveyReport {
     pub schema_version: u32,
@@ -63,7 +63,7 @@ pub struct RunState {
     pub updated_at_ms: i64,
 }
 
-/// Summary of open ledger debt across a SQLite store (consumed by `xpa audit`).
+/// Summary of open ledger debt across a SQLite store (consumed by `xpo audit`).
 #[derive(Debug, Clone, Serialize)]
 pub struct LedgerDebtSummary {
     pub db: String,
@@ -77,10 +77,10 @@ fn ensure_ledger_schema(db: &Path) -> Result<Connection> {
         && !parent.as_os_str().is_empty()
     {
         fs::create_dir_all(parent)
-            .with_context(|| format!("xpa-ledger: failed to create {}", parent.display()))?;
+            .with_context(|| format!("xpo-ledger: failed to create {}", parent.display()))?;
     }
     let conn = Connection::open(db)
-        .with_context(|| format!("xpa-ledger: failed to open {}", db.display()))?;
+        .with_context(|| format!("xpo-ledger: failed to open {}", db.display()))?;
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS xpa_runs (
             run_id TEXT PRIMARY KEY,
@@ -100,7 +100,7 @@ fn ensure_ledger_schema(db: &Path) -> Result<Connection> {
             PRIMARY KEY (run_id, question_id)
         );",
     )
-    .context("xpa-ledger: failed to initialize ledger tables")?;
+    .context("xpo-ledger: failed to initialize ledger tables")?;
     Ok(conn)
 }
 
@@ -209,7 +209,7 @@ pub fn inspect_debt(db: &Path) -> Result<LedgerDebtSummary> {
     })
 }
 
-/// Runs `xpa workflow <action>`.
+/// Runs `xpo workflow <action>`.
 pub async fn run_workflow(args: &WorkflowArgs) -> Result<()> {
     match &args.action {
         WorkflowAction::Survey {
@@ -220,7 +220,7 @@ pub async fn run_workflow(args: &WorkflowArgs) -> Result<()> {
             let report = survey_workflow(*workflow, paths)?;
             emit_json_or_text(&report, *format, || {
                 format!(
-                    "xpa survey {} — {} files, {} findings, {} questions",
+                    "xpo survey {} — {} files, {} findings, {} questions",
                     report.workflow.as_str(),
                     report.files_scanned,
                     report.findings.len(),
@@ -305,9 +305,9 @@ async fn start_run(workflow: WorkflowKind, paths: &[PathBuf], db: &Path) -> Resu
         "paths": paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
     });
     client
-        .start_orchestration(&run_id, "xpa::ledger", input.to_string())
+        .start_orchestration(&run_id, "xpo::ledger", input.to_string())
         .await
-        .map_err(|e| anyhow::anyhow!("xpa-ledger: failed to start duroxide instance: {e}"))?;
+        .map_err(|e| anyhow::anyhow!("xpo-ledger: failed to start duroxide instance: {e}"))?;
 
     let conn = ensure_ledger_schema(db)?;
     let now = now_ms();
@@ -355,7 +355,7 @@ fn load_run(run_id: &str, db: &Path) -> Result<RunState> {
                 ))
             },
         )
-        .with_context(|| format!("xpa-ledger: unknown run '{run_id}' in {}", db.display()))?;
+        .with_context(|| format!("xpo-ledger: unknown run '{run_id}' in {}", db.display()))?;
 
     let workflow = parse_workflow(&workflow_str)?;
     let paths: Vec<String> = serde_json::from_str(&paths_json)?;
@@ -396,7 +396,7 @@ fn load_run(run_id: &str, db: &Path) -> Result<RunState> {
 
 fn record_answer(run_id: &str, question_id: &str, reason: &str, db: &Path) -> Result<RunState> {
     if reason.trim().is_empty() {
-        bail!("xpa-ledger: answer reason must not be empty");
+        bail!("xpo-ledger: answer reason must not be empty");
     }
     let _ = load_run(run_id, db)?;
     let conn = ensure_ledger_schema(db)?;
@@ -418,7 +418,7 @@ fn finish_run(run_id: &str, force: bool, db: &Path) -> Result<RunState> {
     let state = load_run(run_id, db)?;
     if !force && (!state.findings.is_empty() || !state.open_questions.is_empty()) {
         bail!(
-            "xpa-ledger: cannot finish run '{run_id}' with {} findings and {} unanswered questions (pass --force to override)",
+            "xpo-ledger: cannot finish run '{run_id}' with {} findings and {} unanswered questions (pass --force to override)",
             state.findings.len(),
             state.open_questions.len()
         );
@@ -437,7 +437,7 @@ fn parse_workflow(slug: &str) -> Result<WorkflowKind> {
         .iter()
         .copied()
         .find(|w| w.as_str() == slug)
-        .ok_or_else(|| anyhow::anyhow!("xpa-ledger: unknown workflow '{slug}'"))
+        .ok_or_else(|| anyhow::anyhow!("xpo-ledger: unknown workflow '{slug}'"))
 }
 
 fn emit_json_or_text<T: Serialize>(

@@ -1,14 +1,14 @@
-//! Entrypoint for the `xpa` durable Duroxide analysis orchestrator.
+//! Entrypoint for the `xpo` durable Duroxide analysis orchestrator.
 
 use anyhow::Result;
 use clap::Parser as _;
 
-use xpa::audit::run_audit;
-use xpa::cli::{Cli, Command, run_catalog, run_commands, run_provider};
-use xpa::ledger::run_workflow;
-use xpa::mcp::run_mcp;
-use xpa::quest::run_quest;
-use xpa::sidecar::run_sidecar;
+use xpo::audit::run_audit;
+use xpo::cli::{Cli, Command, run_catalog, run_commands, run_provider};
+use xpo::ledger::run_workflow;
+use xpo::mcp::run_mcp;
+use xpo::quest::run_quest;
+use xpo::sidecar::run_sidecar;
 
 #[tokio::main]
 async fn main() -> Result<()> {

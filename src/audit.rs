@@ -1,5 +1,5 @@
 //! Unified multi-workflow project audit composing `xpd check --format json`,
-//! all 6 `xpa` domain workflow surveys, and open SQLite ledger debt.
+//! all 6 `xpo` domain workflow surveys, and open SQLite ledger debt.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -32,7 +32,7 @@ pub struct WorkflowAuditEntry {
     pub findings: Vec<DomainFinding>,
 }
 
-/// Top-level JSON rollup emitted by `xpa audit`.
+/// Top-level JSON rollup emitted by `xpo audit`.
 #[derive(Debug, Clone, Serialize)]
 pub struct AuditReport {
     pub schema_version: u32,
@@ -127,7 +127,7 @@ fn count_xpd_findings(value: &Value) -> usize {
     0
 }
 
-/// Runs `xpa audit`.
+/// Runs `xpo audit`.
 pub fn run_audit(args: &AuditArgs) -> Result<()> {
     let report = audit_project(&args.paths, &args.db)?;
     let mut out = anstream::stdout().lock();
@@ -136,7 +136,7 @@ pub fn run_audit(args: &AuditArgs) -> Result<()> {
         OutputFormat::Text => {
             writeln!(
                 out,
-                "xpa audit: xpd_check={} ({} findings), workflow_findings={}, open_runs={}, unanswered_questions={}",
+                "xpo audit: xpd_check={} ({} findings), workflow_findings={}, open_runs={}, unanswered_questions={}",
                 if report.xpd_check.ok { "ok" } else { "err" },
                 report.xpd_check.findings_count,
                 report.workflow_findings_total,

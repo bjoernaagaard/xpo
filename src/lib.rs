@@ -1,4 +1,4 @@
-//! Library root for `xpa`: Duroxide SQLite provider, 6 domain analysis workflows,
+//! Library root for `xpo`: Duroxide SQLite provider, 6 domain analysis workflows,
 //! durable ledger, cross-tool audit/quest router, sidecar index, and MCP server.
 
 pub mod audit;

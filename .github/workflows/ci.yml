@@ -16,6 +16,6 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test --test duroxide_provider_conformance
-      - run: cargo build --release --bin xpa
-      - run: ./target/release/xpa commands --format json
-      - run: ./target/release/xpa catalog --format json
+      - run: cargo build --release --bin xpo
+      - run: ./target/release/xpo commands --format json
+      - run: ./target/release/xpo catalog --format json

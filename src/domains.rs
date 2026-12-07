@@ -1,4 +1,4 @@
-//! Domain-specific Python AST surveys for all 6 `xpa` analysis workflows:
+//! Domain-specific Python AST surveys for all 6 `xpo` analysis workflows:
 //! `data-prep`, `time-series`, `feature-engineering`, `modeling`, `math-opt`, and `dspy`.
 
 use std::collections::BTreeSet;

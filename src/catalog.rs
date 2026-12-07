@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 static CATALOG: OnceLock<Catalog> = OnceLock::new();
 
-/// One of the 6 domain analysis workflows owned by `xpa`.
+/// One of the 6 domain analysis workflows owned by `xpo`.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, ValueEnum,
 )]
@@ -162,7 +162,7 @@ pub struct Playbook {
     pub body: &'static str,
 }
 
-/// All 6 workflow catalogs and 7 playbooks embedded in `xpa`.
+/// All 6 workflow catalogs and 7 playbooks embedded in `xpo`.
 #[derive(Debug, Clone, Serialize)]
 pub struct Catalog {
     pub workflows: Vec<WorkflowCatalog>,

@@ -1,4 +1,4 @@
-//! Cross-tool quest router planning steps across `xpd`, `xpa`, and `xpv`.
+//! Cross-tool quest router planning steps across `xpd`, `xpo`, and `xpv`.
 
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -9,7 +9,7 @@ use serde::Serialize;
 use crate::catalog::WorkflowKind;
 use crate::cli::{OutputFormat, QuestArgs};
 
-/// One ordered execution step emitted by `xpa quest`.
+/// One ordered execution step emitted by `xpo quest`.
 #[derive(Debug, Clone, Serialize)]
 pub struct QuestStep {
     pub order: usize,
@@ -19,7 +19,7 @@ pub struct QuestStep {
     pub reason: String,
 }
 
-/// Structured plan emitted by `xpa quest`.
+/// Structured plan emitted by `xpo quest`.
 #[derive(Debug, Clone, Serialize)]
 pub struct QuestPlan {
     pub schema_version: u32,
@@ -28,7 +28,7 @@ pub struct QuestPlan {
     pub steps: Vec<QuestStep>,
 }
 
-/// Builds a deterministic cross-tool quest plan routing across `xpd`, `xpa`, and `xpv`.
+/// Builds a deterministic cross-tool quest plan routing across `xpd`, `xpo`, and `xpv`.
 pub fn plan_quest(goal: &str, paths: &[PathBuf]) -> QuestPlan {
     let lower = goal.to_ascii_lowercase();
     let target_arg = if paths.is_empty() {
@@ -63,9 +63,9 @@ pub fn plan_quest(goal: &str, paths: &[PathBuf]) -> QuestPlan {
     for wf in match_workflows(&lower) {
         let slug = wf.as_str();
         push_step(
-            "xpa",
+            "xpo",
             Some(slug),
-            format!("xpa workflow start {slug} {target_arg} --format json"),
+            format!("xpo workflow start {slug} {target_arg} --format json"),
             wf.summary(),
         );
     }
@@ -93,9 +93,9 @@ pub fn plan_quest(goal: &str, paths: &[PathBuf]) -> QuestPlan {
     }
 
     push_step(
-        "xpa",
+        "xpo",
         Some("audit"),
-        format!("xpa audit {target_arg} --format json"),
+        format!("xpo audit {target_arg} --format json"),
         "Verify zero blocking workflow findings and zero open ledger debt.",
     );
 
@@ -178,14 +178,14 @@ fn contains_any(haystack: &str, needles: &[&str]) -> bool {
     needles.iter().any(|n| haystack.contains(n))
 }
 
-/// Runs `xpa quest`.
+/// Runs `xpo quest`.
 pub fn run_quest(args: &QuestArgs) -> Result<()> {
     let plan = plan_quest(&args.goal, &args.paths);
     let mut out = anstream::stdout().lock();
     match args.format {
         OutputFormat::Json => writeln!(out, "{}", serde_json::to_string_pretty(&plan)?)?,
         OutputFormat::Text => {
-            writeln!(out, "xpa quest: {}", plan.goal)?;
+            writeln!(out, "xpo quest: {}", plan.goal)?;
             for s in &plan.steps {
                 writeln!(out, "  {}. [{}] {}", s.order, s.tool, s.command)?;
                 writeln!(out, "     {}", s.reason)?;

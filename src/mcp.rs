@@ -1,4 +1,4 @@
-//! Stdio JSON-RPC 2.0 MCP server for `xpa` exposing `workflow_survey`, `audit_project`,
+//! Stdio JSON-RPC 2.0 MCP server for `xpo` exposing `workflow_survey`, `audit_project`,
 //! `quest_plan`, and `workflow_catalog`.
 
 use std::io::{self, BufRead as _, Write as _};
@@ -64,14 +64,14 @@ fn handle_request(method: &str, params: &Value) -> Result<Value> {
             "protocolVersion": "2024-11-05",
             "capabilities": { "tools": {} },
             "serverInfo": {
-                "name": "xpa",
+                "name": "xpo",
                 "version": env!("CARGO_PKG_VERSION"),
             }
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tool_definitions() })),
         "tools/call" => handle_tool_call(params),
-        other => anyhow::bail!("xpa-mcp: unsupported method '{other}'"),
+        other => anyhow::bail!("xpo-mcp: unsupported method '{other}'"),
     }
 }
 
@@ -85,7 +85,7 @@ fn tool_definitions() -> Value {
     json!([
         {
             "name": "workflow_survey",
-            "description": "Survey Python paths against one of the 6 xpa domain workflows without mutating the ledger.",
+            "description": "Survey Python paths against one of the 6 xpo domain workflows without mutating the ledger.",
             "annotations": readonly,
             "inputSchema": {
                 "type": "object",
@@ -110,7 +110,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "quest_plan",
-            "description": "Route a plain-language analysis goal across xpd, xpa, and xpv with executable commands.",
+            "description": "Route a plain-language analysis goal across xpd, xpo, and xpv with executable commands.",
             "annotations": readonly,
             "inputSchema": {
                 "type": "object",
@@ -123,7 +123,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "workflow_catalog",
-            "description": "Read embedded facts, questions, and playbooks for xpa analysis workflows.",
+            "description": "Read embedded facts, questions, and playbooks for xpo analysis workflows.",
             "annotations": readonly,
             "inputSchema": {
                 "type": "object",
@@ -139,7 +139,7 @@ fn handle_tool_call(params: &Value) -> Result<Value> {
     let name = params
         .get("name")
         .and_then(Value::as_str)
-        .ok_or_else(|| anyhow::anyhow!("xpa-mcp: tools/call missing tool name"))?;
+        .ok_or_else(|| anyhow::anyhow!("xpo-mcp: tools/call missing tool name"))?;
     let args = params
         .get("arguments")
         .cloned()
@@ -164,7 +164,7 @@ fn handle_tool_call(params: &Value) -> Result<Value> {
             let db = args
                 .get("db")
                 .and_then(Value::as_str)
-                .unwrap_or(".xpa/ledger.sqlite");
+                .unwrap_or(".xpo/ledger.sqlite");
             serde_json::to_string_pretty(&audit_project(&paths, Path::new(db))?)?
         }
         "quest_plan" => {
@@ -188,7 +188,7 @@ fn handle_tool_call(params: &Value) -> Result<Value> {
                 serde_json::to_string_pretty(catalog)?
             }
         }
-        other => anyhow::bail!("xpa-mcp: unknown tool '{other}'"),
+        other => anyhow::bail!("xpo-mcp: unknown tool '{other}'"),
     };
 
     Ok(json!({
