@@ -174,9 +174,11 @@ jobs:
         shell: bash
         run: |
           wheel=$(ls dist/*.whl)
-          uv run --isolated --no-project --no-deps --with "$wheel" -- xpo commands --format json >/dev/null
-          uv run --isolated --no-project --no-deps --with "$wheel" -- xpo catalog --format json >/dev/null
-          mcp_out=$(printf '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n' | uv run --isolated --no-project --no-deps --with "$wheel" -- xpo mcp)
+          uv venv "$RUNNER_TEMP/smoke"
+          uv pip install --python "$RUNNER_TEMP/smoke/bin/python" --no-deps "$wheel"
+          "$RUNNER_TEMP/smoke/bin/xpo" commands --format json >/dev/null
+          "$RUNNER_TEMP/smoke/bin/xpo" catalog --format json >/dev/null
+          mcp_out=$(printf '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n' | "$RUNNER_TEMP/smoke/bin/xpo" mcp)
           grep -q 'workflow_survey' <<< "$mcp_out"
       - name: Upload wheels to R2
         shell: bash
