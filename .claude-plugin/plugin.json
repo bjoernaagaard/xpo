@@ -1,0 +1,21 @@
+{
+  "name": "xpo",
+  "version": "0.1.0",
+  "description": "Durable Duroxide analysis and workflow orchestrator for Python data prep, time series, feature engineering, modeling, math opt, and DSPy over CLI and 4 MCP tools.",
+  "author": {
+    "name": "Bjørn Aagaard",
+    "url": "https://git.cafe/dynd"
+  },
+  "homepage": "https://xpo-docs.aagaardbs.workers.dev/",
+  "repository": "https://git.cafe/dynd/xpo",
+  "license": "MIT",
+  "mcpServers": "./mcp.json",
+  "keywords": [
+    "duroxide",
+    "ml",
+    "data-science",
+    "workflows",
+    "dspy",
+    "agents"
+  ]
+}

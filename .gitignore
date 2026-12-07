@@ -5,3 +5,6 @@
 .venv
 __pycache__
 dist
+/site
+.astro
+node_modules
