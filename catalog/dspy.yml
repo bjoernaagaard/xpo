@@ -1,0 +1,47 @@
+facts:
+  - id: program-inventory
+    text: "Every dspy.Module and dspy.Signature defined across the surveyed DSPy files."
+    how: "Parsed statically from Python AST without importing project code or calling any LM."
+  - id: predictor-tree
+    text: "Instantiated dspy.Module predictors, unbound LM checks, signature field types, and instruction sizes."
+    how: "Collected by an optional zero-LLM --adapter script via named_predictors() and signature reflection."
+  - id: adapter-and-sandbox
+    text: "Active DSPy adapter and code interpreter factory configured for the program."
+    how: "Read from dspy.settings.adapter and module interpreter_factory attributes without calling an LM."
+  - id: check-result
+    text: "Whether the project checks pass at start and at each gate."
+    how: "Each --check command runs at start and at every gate; checks that failed at start gate nothing."
+  - id: bench-timing
+    text: "Median wall time and spread of a representative offline workload."
+    how: "Measured with --bench at start and at each gate; rejects non-overlapping latency regressions."
+questions:
+  - id: right-module
+    text: "Does each program use the simplest, fastest DSPy 3.5 module for its task instead of over-reasoning or hand-rolled retry loops?"
+    look: "Match task complexity to dspy.Predict, dspy.ChainOfThought, dspy.ReAct, dspy.Refine, dspy.BestOfN, dspy.RLM, or dspy.Flex; avoid ChainOfThought on simple extraction and avoid manual retry loops when Refine or BestOfN fits."
+  - id: typed-signature-adapter
+    text: "Are inputs and outputs typed in dspy.Signature and paired with the right DSPy 3.5 adapter?"
+    look: "Prefer Pydantic BaseModel, Literal, dspy.History, dspy.Code, and dspy.Image fields on dspy.Signature with dspy.JSONAdapter for structured JSON or dspy.XMLAdapter for long prose/Markdown; avoid json.loads on raw string output fields."
+  - id: lm-and-context-clean
+    text: "Does every dspy.Module leave model selection to callers, register predictors in __init__, and call sub-modules via __call__?"
+    look: "Verify predictor.lm is None (no dspy.LM, set_lm, or dspy.configure inside modules), super().__init__() is called, predictors are not instantiated inside forward(), and no sub-module is called via .forward()."
+  - id: parallel-and-cached
+    text: "Does multi-item work use dspy.Parallel or Module.batch with explicit thread counts and runner-controlled caching?"
+    look: "Replace ThreadPoolExecutor and serial predictor loops with dspy.Parallel or Module.batch so dspy.context propagates, set num_threads on dspy.Evaluate, bound ReAct max_iters, and keep cache control outside modules."
+  - id: optimizer-and-metric
+    text: "Does the chosen optimizer match the metric, feedback signal, and train/val/test split discipline?"
+    look: "Use GEPA with ScoreWithFeedback, track_stats=True, and a generalizing instruction proposer; MIPROv2 with auto in ('light', 'medium', 'heavy', None); SIMBA or BootstrapFewShotWithRandomSearch when demos matter; keep test sets untouched during optimization."
+  - id: discover-dspy-api
+    text: "Were DSPy 3.5 module, adapter, evaluator, and optimizer APIs verified via xpd find and xpd api?"
+    look: "Check xpd find '<task>' --package dspy and xpd api dspy.<Symbol> against the bundled DSPy 3.5.0 index (669 symbols) before writing custom wrappers."
+rules:
+  dspy/cache-disabled-in-module: cache-disabled-in-module
+  dspy/configure-in-forward: configure-in-forward
+  dspy/deprecated-field-args: pack-rule
+  dspy/deprecated-react-v2: pack-rule
+  dspy/deprecated-signature-optimizer: pack-rule
+  dspy/deprecated-two-step-adapter: pack-rule
+  dspy/direct-forward-call: direct-forward-call
+  dspy/gepa-track-best-outputs-without-stats: pack-rule
+  dspy/mipro-v2-invalid-auto: pack-rule
+  dspy/single-threaded-eval: single-threaded-eval
+  dspy/unbounded-react-iters: unbounded-react-iters
