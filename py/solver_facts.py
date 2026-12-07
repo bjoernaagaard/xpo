@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
 import numpy as np
+from facts_runtime import emit_json_payload, prepare_adapter_sys_path
 
 if TYPE_CHECKING:
     import cvxpy
@@ -125,7 +126,7 @@ def cvxpy_constraints(problem: cvxpy.Problem, *, usable: bool) -> Facts:
 
 
 def cvxpy_facts(problem: cvxpy.Problem, solve_kwargs: dict | None = None) -> Facts:
-    from cvxpy.error import DCPError  # noqa: PLC0415
+    from cvxpy.error import DCPError
 
     rejection = None
     if solve_kwargs is not None:
@@ -138,7 +139,7 @@ def cvxpy_facts(problem: cvxpy.Problem, solve_kwargs: dict | None = None) -> Fac
     status = problem.status if rejection is None else "dcp_error"
     usable = status in {"optimal", "optimal_inaccurate"}
     gap = None
-    if solver == "SCS" and usable and isinstance(stats.extra_stats, dict):
+    if solver == "SCS" and usable and stats is not None and isinstance(stats.extra_stats, dict):
         gap = finite_scalar(stats.extra_stats.get("info", {}).get("gap"))
     details = {
         "status": status,
@@ -313,8 +314,8 @@ def skfolio_facts(runs: list[dict]) -> Facts:
 def front_checkpoint(
     population: Population, reference: np.ndarray | None, scales: np.ndarray
 ) -> dict:
-    from pymoo.indicators.hv import HV  # noqa: PLC0415
-    from pymoo.util.nds.non_dominated_sorting import NonDominatedSorting  # noqa: PLC0415
+    from pymoo.indicators.hv import HV
+    from pymoo.util.nds.non_dominated_sorting import NonDominatedSorting
 
     count = 0
     value = None
@@ -348,8 +349,9 @@ def front_checkpoint(
 
 
 def pymoo_residuals(problem: pymoo.core.problem.Problem, population: Population | None) -> Facts:
-    maximum = None
-    margins = []
+    maximum: dict[str, float | int | str] | None = None
+    maximum_value: float | None = None
+    margins: list[dict[str, float | int | str]] = []
     if population is not None and len(population):
         for candidate, individual in enumerate(population):
             components = [
@@ -368,9 +370,14 @@ def pymoo_residuals(problem: pymoo.core.problem.Problem, population: Population 
                     if value is None:
                         msg = "A pymoo residual is not finite."
                         raise ValueError(msg)
-                    location = {"candidate": candidate, "kind": kind, "constraint": index}
+                    location: dict[str, float | int | str] = {
+                        "candidate": candidate,
+                        "kind": kind,
+                        "constraint": index,
+                    }
                     margins.append(location | {"margin": float(signed)})
-                    if maximum is None or value > maximum["maximum"]:
+                    if maximum_value is None or value > maximum_value:
+                        maximum_value = value
                         maximum = location | {"maximum": value}
     return {
         "pymoo-constraint-violation": metric(
@@ -389,8 +396,8 @@ def pymoo_residuals(problem: pymoo.core.problem.Problem, population: Population 
 
 
 def pymoo_facts(descriptor: dict) -> Facts:
-    from pymoo.core.callback import Callback  # noqa: PLC0415
-    from pymoo.optimize import minimize  # noqa: PLC0415
+    from pymoo.core.callback import Callback
+    from pymoo.optimize import minimize
 
     problem = descriptor["problem"]
     scales = np.asarray(descriptor.get("objective_scales", np.ones(problem.n_obj)), dtype=float)
@@ -489,16 +496,15 @@ def measure_problem(problem_id: str, descriptor: dict) -> dict:
 
 
 def main(adapter: Path) -> None:
-    sys.path.insert(0, str(adapter.resolve().parent))
-    sys.path.insert(0, str(Path.cwd()))
+    resolved = prepare_adapter_sys_path(adapter, include_cwd=True)
     with redirect_stdout(sys.stderr):
-        namespace = runpy.run_path(str(adapter), run_name="__xpd_math_opt__")
+        namespace = runpy.run_path(str(resolved), run_name="__xpo_math_opt__")
         problems = namespace["problems"]()
         entries = [
             measure_problem(problem_id, descriptor)
             for problem_id, descriptor in sorted(problems.items())
         ]
-    print(json.dumps({"problems": entries}, allow_nan=False))
+    emit_json_payload({"problems": entries})
 
 
 if __name__ == "__main__":

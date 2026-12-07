@@ -15,6 +15,7 @@ from typing import Any, Protocol
 
 import numpy as np
 import pandas as pd
+from facts_runtime import emit_json_payload, prepare_adapter_sys_path, summarize_sample_weights
 
 MINIMUM_SPLITS = 2
 MINIMUM_PAIRS = 3
@@ -442,41 +443,7 @@ def score_estimator(
 
 
 def summarize_feature_weights(weights: object, *, eval_weighted: bool) -> dict[str, Any]:
-    array = np.asarray(weights, dtype=float).ravel()
-    count = int(array.size)
-    finite_mask = np.isfinite(array)
-    nonfinite_count = int(np.sum(~finite_mask))
-    finite = array[finite_mask]
-    negative_count = int(np.sum(finite < 0.0))
-    zero_share = float(np.sum(finite == 0.0) / count) if count > 0 else None
-    positive = finite[finite > 0.0]
-    max_to_median_ratio: float | None = None
-    if positive.size > 0:
-        ratio = float(np.max(positive) / np.median(positive))
-        max_to_median_ratio = ratio if np.isfinite(ratio) else None
-    ess: float | None = None
-    ess_share: float | None = None
-    if count > 0 and nonfinite_count == 0 and negative_count == 0:
-        total = float(np.sum(finite))
-        sum_sq = float(np.sum(np.square(finite)))
-        if sum_sq > 0.0:
-            raw_ess = (total * total) / sum_sq
-            if np.isfinite(raw_ess):
-                ess = float(raw_ess)
-                ess_share = float(raw_ess / count)
-        else:
-            ess = 0.0
-            ess_share = 0.0
-    return {
-        "n": count,
-        "nonfinite_count": nonfinite_count,
-        "negative_count": negative_count,
-        "zero_share": zero_share,
-        "max_to_median_ratio": max_to_median_ratio,
-        "ess": ess,
-        "ess_share": ess_share,
-        "eval_weighted": eval_weighted,
-    }
+    return summarize_sample_weights(weights, eval_weighted=eval_weighted)
 
 
 def resolve_fold_weights(
@@ -720,13 +687,12 @@ def measure_features(config: dict[str, Any], manifest: dict[str, Any]) -> dict[s
 
 
 def main() -> None:
-    adapter = Path(sys.argv[1])
-    sys.path.insert(0, str(adapter.parent))
+    adapter = prepare_adapter_sys_path(Path(sys.argv[1]))
     with redirect_stdout(sys.stderr):
         manifest = json.loads(Path("feature-engineering.json").read_text(encoding="utf-8"))
         config = runpy.run_path(str(adapter))["review"]()
         facts = measure_features(config, manifest)
-    print(json.dumps(facts, allow_nan=False))
+    emit_json_payload(facts)
 
 
 if __name__ == "__main__":

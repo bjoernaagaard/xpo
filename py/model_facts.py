@@ -14,15 +14,16 @@ from itertools import combinations
 from math import isfinite
 from numbers import Integral
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
 import numpy as np
+from facts_runtime import emit_json_payload, summarize_sample_weights
 from sklearn.base import clone, is_classifier
 from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.metrics import get_scorer
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
 ROLES = ("fit", "early_stopping", "calibration", "validation")
 SCALE_SENSITIVE_CLASSES = frozenset(
@@ -162,7 +163,14 @@ class IndexableRows(Protocol):
     def __getitem__(self, key: np.ndarray) -> IndexableRows: ...
 
 
-def row_subset(data: IndexableRows, rows: np.ndarray) -> IndexableRows:
+class TimeBoundary(TypedDict):
+    first_row: int
+    last_row: int
+    first_time: str
+    last_time: str
+
+
+def row_subset(data: Any, rows: np.ndarray) -> Any:
     if hasattr(data, "iloc"):
         return data.iloc[rows]
     if isinstance(data, (tuple, list)):
@@ -241,7 +249,7 @@ def partition_evidence(
         group_evidence = {"status": "measured", "intersections": intersections}
     time_gap_seconds: float | None = None
     if times is not None:
-        boundaries: dict[str, dict[str, object]] = {}
+        boundaries: dict[str, TimeBoundary] = {}
         for role, rows in active.items():
             first = min(rows, key=lambda row: (times[row], row))
             last = max(rows, key=lambda row: (times[row], row))
@@ -334,7 +342,7 @@ def classify_family(classes: list[str], leaf: str) -> str:
     return "other"
 
 
-def numeric_iqr_ratio(features: object) -> float | None:
+def numeric_iqr_ratio(features: Any) -> float | None:
     iqrs: list[float] = []
     if hasattr(features, "select_dtypes"):
         numeric = features.select_dtypes(include=[np.number])
@@ -400,10 +408,10 @@ def spearman_corr(left: np.ndarray, right: np.ndarray) -> float | None:
 
 
 def residual_diagnostics(
-    fitted: object,
-    y_fit: object,
-    x_val: IndexableRows,
-    y_val: object,
+    fitted: Any,
+    y_fit: Any,
+    x_val: Any,
+    y_val: Any,
 ) -> dict[str, object]:
     if is_classifier(fitted):
         return unavailable("Residual diagnostics apply to regression models.")
@@ -474,7 +482,7 @@ def group_performance(
 
 
 def probability_events(
-    model: dict, fitted: object, features: IndexableRows, y: object
+    model: dict, fitted: Any, features: Any, y: Any
 ) -> tuple[str, np.ndarray, np.ndarray, np.ndarray] | str:
     if not hasattr(fitted, "predict_proba"):
         return "The estimator does not predict probabilities."
@@ -582,7 +590,7 @@ def coverage_record(
     covered: int,
     eligible: int,
     width: float | None,
-    extra: dict[str, object] | None = None,
+    extra: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     record: dict[str, object] = {
         "confidence_level": level,
@@ -598,7 +606,7 @@ def coverage_record(
 
 
 def predict_conformal_output(
-    conformalizer: object, levels: list[float], features: IndexableRows
+    conformalizer: Any, levels: list[float], features: Any
 ) -> tuple[str, np.ndarray]:
     if hasattr(conformalizer, "predict_interval"):
         _, predictions = conformalizer.predict_interval(features)
@@ -639,11 +647,11 @@ def predict_conformal_output(
 
 
 def fold_intervals(
-    conformalizer: object,
-    fitted: object,
+    conformalizer: Any,
+    fitted: Any,
     levels: list[float],
-    features: IndexableRows,
-    y: object,
+    features: Any,
+    y: Any,
 ) -> tuple[str, list[dict[str, object]]]:
     kind, predictions = predict_conformal_output(conformalizer, levels, features)
     if kind == "classification_sets":
@@ -728,7 +736,7 @@ def fold_prediction_sets(
 
 
 def pooled_intervals(
-    folds: list[dict[str, object]], levels: list[float], kind: str | None
+    folds: list[dict[str, Any]], levels: list[float], kind: str | None
 ) -> dict[str, object]:
     if not levels:
         return unavailable("No conformal interval or prediction-set function was supplied.")
@@ -780,41 +788,7 @@ class FoldSettings:
 
 
 def summarize_model_weights(weights: object, *, eval_weighted: bool) -> dict[str, object]:
-    array = np.asarray(weights, dtype=float).ravel()
-    count = int(array.size)
-    finite_mask = np.isfinite(array)
-    nonfinite_count = int(np.sum(~finite_mask))
-    finite = array[finite_mask]
-    negative_count = int(np.sum(finite < 0.0))
-    zero_share = float(np.sum(finite == 0.0) / count) if count > 0 else None
-    positive = finite[finite > 0.0]
-    max_to_median_ratio: float | None = None
-    if positive.size > 0:
-        ratio = float(np.max(positive) / np.median(positive))
-        max_to_median_ratio = ratio if isfinite(ratio) else None
-    ess: float | None = None
-    ess_share: float | None = None
-    if count > 0 and nonfinite_count == 0 and negative_count == 0:
-        total = float(np.sum(finite))
-        sum_sq = float(np.sum(np.square(finite)))
-        if sum_sq > 0.0:
-            raw_ess = (total * total) / sum_sq
-            if isfinite(raw_ess):
-                ess = float(raw_ess)
-                ess_share = float(raw_ess / count)
-        else:
-            ess = 0.0
-            ess_share = 0.0
-    return {
-        "n": count,
-        "nonfinite_count": nonfinite_count,
-        "negative_count": negative_count,
-        "zero_share": zero_share,
-        "max_to_median_ratio": max_to_median_ratio,
-        "ess": ess,
-        "ess_share": ess_share,
-        "eval_weighted": eval_weighted,
-    }
+    return summarize_sample_weights(weights, eval_weighted=eval_weighted)
 
 
 def accepts_sample_weight(fn: Callable) -> bool:
@@ -864,12 +838,13 @@ def fit_estimator(
 
 def evaluate_candidates(
     settings: FoldSettings,
-    rows: dict[str, tuple[IndexableRows | None, object | None]],
-    validation_score: float,
-    baseline_score: float,
+    partitions: tuple[tuple[Any, Any], tuple[Any, Any], tuple[Any, Any]],
+    scores: tuple[float, float],
     *,
     weights: tuple[object | None, object | None] = (None, None),
 ) -> dict[str, dict[str, float]]:
+    fit_rows, stop_rows, val_rows = partitions
+    validation_score, baseline_score = scores
     fit_weights, validation_weights = weights
     results: dict[str, dict[str, float]] = {}
     for name, spec in settings.candidates.items():
@@ -878,9 +853,9 @@ def evaluate_candidates(
         else:
             cand_est, cand_fit = spec, None
         fitted_cand = fit_estimator(
-            cand_est, rows["fit"], rows["early_stopping"], cand_fit, fit_weights=fit_weights
+            cand_est, fit_rows, stop_rows, cand_fit, fit_weights=fit_weights
         )
-        score, _ = call_scorer(settings.scorer, fitted_cand, rows["validation"], validation_weights)
+        score, _ = call_scorer(settings.scorer, fitted_cand, val_rows, validation_weights)
         if not isfinite(score):
             msg = f"Candidate {name} produced a non-finite validation score."
             raise ModelAdapterError(msg)
@@ -894,16 +869,22 @@ def evaluate_candidates(
 
 def evaluate_fold(
     model: dict, fold: dict, settings: FoldSettings
-) -> tuple[dict[str, object], tuple[str, np.ndarray, np.ndarray, np.ndarray] | str, str | None]:
+) -> tuple[dict[str, Any], tuple[str, np.ndarray, np.ndarray, np.ndarray] | str, str | None]:
     features, y = model["X"], model["y"]
     roles = fold_roles(fold, len(y))
     partitions = partition_evidence(roles, settings.groups, settings.times)
-    rows = {
-        role: (row_subset(features, indices), row_subset(y, indices))
-        if len(indices)
+    fit_rows = (row_subset(features, roles["fit"]), row_subset(y, roles["fit"]))
+    val_rows = (row_subset(features, roles["validation"]), row_subset(y, roles["validation"]))
+    stop_rows = (
+        (row_subset(features, roles["early_stopping"]), row_subset(y, roles["early_stopping"]))
+        if len(roles["early_stopping"])
         else (None, None)
-        for role, indices in roles.items()
-    }
+    )
+    cal_rows = (
+        (row_subset(features, roles["calibration"]), row_subset(y, roles["calibration"]))
+        if len(roles["calibration"])
+        else (None, None)
+    )
     fit_weights = (
         row_subset(settings.sample_weight, roles["fit"])
         if settings.sample_weight is not None
@@ -916,25 +897,23 @@ def evaluate_fold(
     )
     fitted = fit_estimator(
         model["estimator"],
-        rows["fit"],
-        rows["early_stopping"],
+        fit_rows,
+        stop_rows,
         model.get("fit_fold"),
         fit_weights=fit_weights,
     )
     fitted_baseline = fit_estimator(
-        settings.baseline, rows["fit"], (None, None), None, fit_weights=fit_weights
+        settings.baseline, fit_rows, (None, None), None, fit_weights=fit_weights
     )
-    train, _ = call_scorer(settings.scorer, fitted, rows["fit"], fit_weights)
+    train, _ = call_scorer(settings.scorer, fitted, fit_rows, fit_weights)
     validation, val_used_weights = call_scorer(
-        settings.scorer, fitted, rows["validation"], validation_weights
+        settings.scorer, fitted, val_rows, validation_weights
     )
-    reference, _ = call_scorer(
-        settings.scorer, fitted_baseline, rows["validation"], validation_weights
-    )
+    reference, _ = call_scorer(settings.scorer, fitted_baseline, val_rows, validation_weights)
     if not all(isfinite(value) for value in (train, validation, reference)):
         msg = "Model scores must be finite."
         raise ModelAdapterError(msg)
-    evidence: dict[str, object] = {
+    evidence: dict[str, Any] = {
         "id": fold["id"],
         "partitions": partitions,
         "valid": not partitions["conflicts"],
@@ -943,7 +922,7 @@ def evaluate_fold(
         "baseline_score": reference,
         "validation_minus_baseline": validation - reference,
         "train_minus_validation": train - validation,
-        "residuals": residual_diagnostics(fitted, rows["fit"][1], *rows["validation"]),
+        "residuals": residual_diagnostics(fitted, fit_rows[1], *val_rows),
         "group_performance": group_performance(
             fitted, settings.scorer, roles, settings.groups, (features, y)
         ),
@@ -958,7 +937,7 @@ def evaluate_fold(
     if settings.secondary_scorers:
         sec_scores: dict[str, float] = {}
         for sec_name, sec_fn in settings.secondary_scorers.items():
-            val, _ = call_scorer(sec_fn, fitted, rows["validation"], validation_weights)
+            val, _ = call_scorer(sec_fn, fitted, val_rows, validation_weights)
             if not isfinite(val):
                 msg = f"Secondary scorer {sec_name} returned a non-finite score."
                 raise ModelAdapterError(msg)
@@ -967,31 +946,30 @@ def evaluate_fold(
     if settings.candidates:
         evidence["candidates"] = evaluate_candidates(
             settings,
-            rows,
-            validation,
-            reference,
+            (fit_rows, stop_rows, val_rows),
+            (validation, reference),
             weights=(fit_weights, validation_weights),
         )
-    events = probability_events(model, fitted, *rows["validation"])
+    events = probability_events(model, fitted, *val_rows)
     conformal_kind: str | None = None
     if conformalize := model.get("conformalize"):
         if not len(roles["calibration"]):
             msg = "Split conformalize requires a separate calibration partition."
             raise ModelAdapterError(msg)
-        conformalizer = conformalize(fitted, *rows["calibration"])
+        conformalizer = conformalize(fitted, *cal_rows)
         conformal_kind, evidence["interval_coverage"] = fold_intervals(
-            conformalizer, fitted, settings.levels, *rows["validation"]
+            conformalizer, fitted, settings.levels, *val_rows
         )
     elif conformalize_fit := model.get("conformalize_fit"):
-        conformalizer = conformalize_fit(*rows["fit"])
+        conformalizer = conformalize_fit(*fit_rows)
         conformal_kind, evidence["interval_coverage"] = fold_intervals(
-            conformalizer, fitted, settings.levels, *rows["validation"]
+            conformalizer, fitted, settings.levels, *val_rows
         )
     return evidence, events, conformal_kind
 
 
 def summarize_candidates(
-    folds: list[dict[str, object]], names: list[str]
+    folds: list[dict[str, Any]], names: list[str]
 ) -> dict[str, dict[str, object]]:
     summary: dict[str, dict[str, object]] = {}
     for name in names:
@@ -1079,7 +1057,7 @@ def summarize_spread(scores: list[float]) -> dict[str, object]:
 
 def measure_model(model: dict) -> dict[str, object]:
     settings = build_fold_settings(model)
-    folds: list[dict[str, object]] = []
+    folds: list[dict[str, Any]] = []
     events: list[tuple[str, np.ndarray, np.ndarray, np.ndarray] | str] = []
     seen: set[str] = set()
     conformal_kind: str | None = None
@@ -1128,7 +1106,7 @@ def main(path: Path) -> None:
     path = path.resolve()
     sys.dont_write_bytecode = True
     sys.path[:0] = [str(path.parent), str(Path.cwd())]
-    spec = spec_from_file_location("xpd_model_adapter", path)
+    spec = spec_from_file_location("xpo_model_adapter", path)
     if spec is None or spec.loader is None:
         msg = f"Cannot load Python adapter {path}."
         raise ModelAdapterError(msg)
@@ -1137,7 +1115,7 @@ def main(path: Path) -> None:
     with redirect_stdout(sys.stderr):
         spec.loader.exec_module(module)
         result = {"models": [measure_model(model) for model in module.models()]}
-    print(json.dumps(result, allow_nan=False, default=python_scalar))
+    emit_json_payload(result, default=python_scalar)
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Durable Duroxide analysis and workflow orchestrator for data prep, time series, feature engineering, modeling, math opt, and DSPy"
 readme = "README.md"
 license = { text = "MIT" }
-requires-python = ">=3.10"
+requires-python = ">=3.13"
 dependencies = ["xpd>=10.0.0"]
 keywords = ["duroxide", "ml", "data-science", "workflows", "agents"]
 
@@ -20,3 +20,19 @@ Repository = "https://git.cafe/dynd/xpo"
 [tool.maturin]
 bindings = "bin"
 strip = true
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = ["D", "COM812", "ISC001", "CPY"]
+
+[tool.ruff.lint.per-file-ignores]
+"py/*.py" = ["T20", "INP001"]
+"py/solver_facts.py" = ["T20", "INP001", "PLC0415"]
+"py/facts_runtime.py" = ["T20", "INP001", "PLC0415"]
+"py/model_facts.py" = ["T20", "INP001", "ANN401"]
+
+[tool.ty.rules]
+import-not-found = "ignore"
