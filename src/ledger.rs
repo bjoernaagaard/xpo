@@ -10,6 +10,7 @@ use anyhow::{Context as _, Result, bail};
 use duroxide::Client;
 use duroxide::providers::Provider;
 use rusqlite::{Connection, params};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -18,7 +19,7 @@ use crate::domains::{DomainFinding, collect_python_files, scan_workflow};
 use crate::rusqlite_provider::RusqliteProvider;
 
 /// Lifecycle status of a persisted workflow ledger run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum RunStatus {
     Open,
@@ -47,14 +48,14 @@ impl FromStr for RunStatus {
 }
 
 /// One open checklist question tracked by a workflow run.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub(crate) struct OpenQuestion {
     pub(crate) id: String,
     pub(crate) prompt: String,
 }
 
 /// Output of a read-only `xpo workflow survey`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub(crate) struct SurveyReport {
     pub(crate) schema_version: u32,
     pub(crate) workflow: WorkflowKind,
@@ -64,7 +65,7 @@ pub(crate) struct SurveyReport {
 }
 
 /// Full state of one durable ledger run persisted in SQLite alongside Duroxide.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub(crate) struct RunState {
     pub(crate) schema_version: u32,
     pub(crate) run_id: String,
@@ -79,8 +80,21 @@ pub(crate) struct RunState {
     pub(crate) updated_at_ms: i64,
 }
 
+/// Compact summary of one persisted ledger run.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub(crate) struct RunSummary {
+    pub(crate) run_id: String,
+    pub(crate) workflow: WorkflowKind,
+    pub(crate) status: RunStatus,
+    pub(crate) findings_count: usize,
+    pub(crate) open_questions_count: usize,
+    pub(crate) answered_count: usize,
+    pub(crate) created_at_ms: i64,
+    pub(crate) updated_at_ms: i64,
+}
+
 /// Summary of open ledger debt across a SQLite store (consumed by `xpo audit`).
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub(crate) struct LedgerDebtSummary {
     pub(crate) db: String,
     pub(crate) open_runs: usize,
@@ -230,6 +244,58 @@ pub(crate) async fn start_run(
 pub(crate) fn load_run(run_id: &str, db: &Path) -> Result<RunState> {
     let conn = ensure_ledger_schema(db)?;
     load_run_with_conn(&conn, run_id, db)
+}
+
+/// Lists persisted ledger runs from `db` without failing if `db` does not exist yet.
+pub(crate) fn list_runs(db: &Path, status_filter: Option<RunStatus>) -> Result<Vec<RunSummary>> {
+    if !db.exists() {
+        return Ok(Vec::new());
+    }
+    let conn = ensure_ledger_schema(db)?;
+    let mut stmt = conn.prepare(
+        "SELECT run_id, workflow, status, findings_json, questions_json, created_at_ms, updated_at_ms
+         FROM xpa_runs ORDER BY updated_at_ms DESC, created_at_ms DESC",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, String>(4)?,
+            r.get::<_, i64>(5)?,
+            r.get::<_, i64>(6)?,
+        ))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (run_id, wf_str, st_str, findings_json, questions_json, created_at_ms, updated_at_ms) =
+            row?;
+        let status = RunStatus::from_str(&st_str)?;
+        if status_filter.is_some_and(|want| want != status) {
+            continue;
+        }
+        let workflow = WorkflowKind::from_str(&wf_str)?;
+        let findings: Vec<DomainFinding> = serde_json::from_str(&findings_json)?;
+        let questions: Vec<OpenQuestion> = serde_json::from_str(&questions_json)?;
+        let answered_i64: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM xpa_answers WHERE run_id = ?1",
+            params![&run_id],
+            |r| r.get(0),
+        )?;
+        let answered_count = usize::try_from(answered_i64).unwrap_or(0);
+        out.push(RunSummary {
+            run_id,
+            workflow,
+            status,
+            findings_count: findings.len(),
+            open_questions_count: questions.len().saturating_sub(answered_count),
+            answered_count,
+            created_at_ms,
+            updated_at_ms,
+        });
+    }
+    Ok(out)
 }
 
 fn load_run_with_conn(conn: &Connection, run_id: &str, db: &Path) -> Result<RunState> {

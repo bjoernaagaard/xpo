@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::Result;
+use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -13,7 +14,7 @@ use crate::domains::{DomainFinding, collect_python_files, parse_python_files, sc
 use crate::ledger::{LedgerDebtSummary, inspect_debt};
 
 /// Result of shelling out to `xpd check --format json`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub(crate) struct XpdCheckSummary {
     pub(crate) binary: String,
     pub(crate) ok: bool,
@@ -24,7 +25,7 @@ pub(crate) struct XpdCheckSummary {
 }
 
 /// Per-workflow summary included in `AuditReport`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub(crate) struct WorkflowAuditEntry {
     pub(crate) workflow: WorkflowKind,
     pub(crate) files_scanned: usize,
@@ -32,7 +33,7 @@ pub(crate) struct WorkflowAuditEntry {
 }
 
 /// Top-level JSON rollup emitted by `xpo audit`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub(crate) struct AuditReport {
     pub(crate) schema_version: u32,
     pub(crate) paths: Vec<String>,

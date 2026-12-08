@@ -22,6 +22,11 @@ Use `xpo` to plan cross-tool work, run read-only domain surveys, and persist evi
 | Record evidence-backed answer | `xpo workflow answer <run> <qid> --reason "<proof>" --format json` |
 | Close workflow run | `xpo workflow finish <run> --format json` |
 | Inspect embedded catalogs | `xpo catalog [workflow] --format json` |
+| Start MCP 2026-07-28 server | `xpo mcp --root .` (or `--transport http`) |
+
+## MCP Surfaces
+
+`xpo mcp` exposes 9 structured tools (`workflow_survey`, `audit_project`, `quest_plan`, `workflow_catalog`, `workflow_start`, `workflow_status`, `workflow_answer`, `workflow_finish`, `provider_check`), `xpo://` resources (`workflows`, `playbooks/{slug}`, `runs/{run_id}`), SEP-2640 `skill://xpo/SKILL.md`, 4 guided prompts, completions, SEP-2663 tasks (`background: true`), and MRTR elicitation.
 
 ## Workflows
 

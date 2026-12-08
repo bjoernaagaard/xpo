@@ -2,12 +2,13 @@
 
 use std::path::PathBuf;
 
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::catalog::WorkflowKind;
 
 /// One ordered execution step emitted by `xpo quest`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub(crate) struct QuestStep {
     pub(crate) order: usize,
     pub(crate) tool: &'static str,
@@ -17,7 +18,7 @@ pub(crate) struct QuestStep {
 }
 
 /// Structured plan emitted by `xpo quest`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub(crate) struct QuestPlan {
     pub(crate) schema_version: u32,
     pub(crate) goal: String,

@@ -9,6 +9,7 @@ use std::sync::LazyLock;
 use ast_grep_core::AstGrep;
 use ast_grep_language::SupportLang;
 use regex::Regex;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::WorkflowKind;
@@ -22,7 +23,7 @@ static BIG_M_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b1e(?:9|10|11|12)\b|\b9999999+\b").expect("valid regex"));
 
 /// Severity tier of a domain AST survey finding.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum FindingSeverity {
     Blocking,
@@ -30,7 +31,7 @@ pub(crate) enum FindingSeverity {
 }
 
 /// One mechanical finding detected during a workflow survey.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub(crate) struct DomainFinding {
     pub(crate) workflow: WorkflowKind,
     pub(crate) kind: String,

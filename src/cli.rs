@@ -14,7 +14,7 @@ use serde::Serialize;
 use crate::audit::audit_project;
 use crate::catalog::{Catalog, WorkflowKind, ensure_parent_dir};
 use crate::ledger::{FinishMode, finish_run, load_run, record_answer, start_run, survey_workflow};
-use crate::mcp::run_mcp_server;
+use crate::mcp::{McpOptions, McpTransport, run_mcp_server};
 use crate::quest::plan_quest;
 use crate::rusqlite_provider::RusqliteProvider;
 use crate::sidecar::{build_sidecar_json, write_sidecar_file};
@@ -76,8 +76,24 @@ enum Command {
     Commands(CommandsArgs),
     /// Export a `schema_version` 2 sidecar index JSON for `xpd find --index`.
     Sidecar(SidecarArgs),
-    /// Run the stdio JSON-RPC 2.0 MCP server (`workflow_survey`, `audit_project`, `quest_plan`, `workflow_catalog`).
-    Mcp,
+    /// Run the MCP 2026-07-28 server over stdio or opt-in Streamable HTTP.
+    Mcp(McpArgs),
+}
+
+#[derive(Debug, clap::Args)]
+struct McpArgs {
+    /// Project root directory bounding all local file and SQLite ledger paths.
+    #[arg(long)]
+    root: Option<PathBuf>,
+    /// Wire transport (`stdio` or `http` Streamable HTTP).
+    #[arg(long, value_enum, default_value_t = McpTransport::Stdio)]
+    transport: McpTransport,
+    /// Bind address for `--transport http` (non-loopback requires `XPO_MCP_AUTH_TOKEN`).
+    #[arg(long, default_value = "127.0.0.1")]
+    host: String,
+    /// Listen port for `--transport http`.
+    #[arg(long, default_value_t = 8000)]
+    port: u16,
 }
 
 #[derive(Debug, clap::Args)]
@@ -244,8 +260,8 @@ const COMMAND_SPECS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "mcp",
-        summary: "Run stdio JSON-RPC 2.0 MCP server exposing workflow_survey, audit_project, quest_plan, and workflow_catalog",
-        example: "xpo mcp",
+        summary: "Run MCP 2026-07-28 server (9 tools, resources, SEP-2640 skills, prompts, completions, SEP-2663 tasks, stdio/HTTP)",
+        example: "xpo mcp --root .",
     },
 ];
 
@@ -260,8 +276,18 @@ pub(crate) async fn run() -> Result<()> {
         Command::Audit(args) => handle_audit(args),
         Command::Quest(args) => handle_quest(args),
         Command::Sidecar(args) => handle_sidecar(args),
-        Command::Mcp => run_mcp_server(),
+        Command::Mcp(args) => handle_mcp(args).await,
     }
+}
+
+async fn handle_mcp(args: &McpArgs) -> Result<()> {
+    let (policy, options) = McpOptions::resolve(
+        args.root.clone(),
+        args.transport,
+        args.host.clone(),
+        args.port,
+    )?;
+    run_mcp_server(policy, options).await
 }
 
 fn emit_output<T: Serialize>(

@@ -6,12 +6,15 @@ use std::str::FromStr;
 use std::sync::OnceLock;
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 static CATALOG: OnceLock<Result<Catalog, String>> = OnceLock::new();
 
 /// One of the 6 domain analysis workflows owned by `xpo`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize, JsonSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum WorkflowKind {
     DataPrep,
@@ -117,7 +120,7 @@ impl FromStr for WorkflowKind {
 }
 
 /// One fact measurement specification in a workflow YAML catalog.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub(crate) struct FactSpec {
     pub(crate) id: String,
     #[serde(default)]
@@ -127,7 +130,7 @@ pub(crate) struct FactSpec {
 }
 
 /// One judgment or gate question in a workflow YAML catalog.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub(crate) struct QuestionSpec {
     pub(crate) id: String,
     #[serde(default)]
@@ -164,7 +167,7 @@ struct RawWorkflowYaml {
 }
 
 /// Loaded metadata for one domain workflow.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub(crate) struct WorkflowCatalog {
     pub(crate) id: WorkflowKind,
     pub(crate) slug: String,
@@ -175,18 +178,18 @@ pub(crate) struct WorkflowCatalog {
 }
 
 /// Embedded Markdown analysis playbook.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub(crate) struct Playbook {
     pub(crate) slug: String,
     pub(crate) title: String,
     pub(crate) summary: String,
     #[serde(skip_serializing)]
-    #[expect(dead_code, reason = "full playbook body retained alongside metadata")]
+    #[schemars(skip)]
     pub(crate) body: &'static str,
 }
 
 /// All 6 workflow catalogs and 7 playbooks embedded in `xpo`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, JsonSchema)]
 pub(crate) struct Catalog {
     pub(crate) workflows: [WorkflowCatalog; 6],
     pub(crate) playbooks: Vec<Playbook>,
@@ -254,6 +257,11 @@ impl Catalog {
     /// Returns the catalog for a specific workflow kind.
     pub(crate) const fn workflow(&self, kind: WorkflowKind) -> &WorkflowCatalog {
         &self.workflows[kind.index()]
+    }
+
+    /// Returns the embedded playbook matching `slug`, if any.
+    pub(crate) fn playbook(&self, slug: &str) -> Option<&Playbook> {
+        self.playbooks.iter().find(|p| p.slug == slug)
     }
 }
 
