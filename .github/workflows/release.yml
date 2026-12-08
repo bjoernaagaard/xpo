@@ -178,8 +178,11 @@ jobs:
           uv pip install --python "$RUNNER_TEMP/smoke/bin/python" --no-deps "$wheel"
           "$RUNNER_TEMP/smoke/bin/xpo" commands --format json >/dev/null
           "$RUNNER_TEMP/smoke/bin/xpo" catalog --format json >/dev/null
-          mcp_out=$(printf '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n' | "$RUNNER_TEMP/smoke/bin/xpo" mcp)
+          meta='{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"release-smoke","version":"1.0"},"io.modelcontextprotocol/clientCapabilities":{}}'
+          mcp_out=$(printf '{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":%s}}\n{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":%s}}\n' "$meta" "$meta" | "$RUNNER_TEMP/smoke/bin/xpo" mcp)
+          grep -q '2026-07-28' <<< "$mcp_out"
           grep -q 'workflow_survey' <<< "$mcp_out"
+          grep -q 'workflow_start' <<< "$mcp_out"
       - name: Upload wheels to R2
         shell: bash
         env:

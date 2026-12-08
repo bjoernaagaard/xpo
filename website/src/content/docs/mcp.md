@@ -34,7 +34,7 @@ Run `xpo mcp` (stdio default, or `--transport http --host 127.0.0.1 --port 8000`
     "xpo": {
       "type": "stdio",
       "command": "uvx",
-      "args": ["xpo@0.1.1", "mcp"]
+      "args": ["xpo@0.2.0", "mcp"]
     }
   }
 }
