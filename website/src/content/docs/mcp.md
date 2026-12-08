@@ -20,7 +20,7 @@ Run `xpo mcp` to expose four stdio JSON-RPC 2.0 tools:
     "xpo": {
       "type": "stdio",
       "command": "uvx",
-      "args": ["xpo@0.1.0", "mcp"]
+      "args": ["xpo@0.1.1", "mcp"]
     }
   }
 }
