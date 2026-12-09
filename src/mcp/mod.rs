@@ -44,7 +44,7 @@ use tower_service::Service as _;
 
 use self::root::{ProjectPolicy, ProjectRoot};
 
-const WEBSITE_URL: &str = "https://xpo-docs.aagaardbs.workers.dev/";
+const WEBSITE_URL: &str = "https://xpo.dynd.ai/";
 
 /// Wire transport for `xpo mcp`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]

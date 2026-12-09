@@ -13,8 +13,8 @@ dependencies = ["xpd>=10.0.0"]
 keywords = ["duroxide", "ml", "data-science", "workflows", "agents"]
 
 [project.urls]
-Homepage = "https://xpo-docs.aagaardbs.workers.dev/"
-Documentation = "https://xpo-docs.aagaardbs.workers.dev/"
+Homepage = "https://xpo.dynd.ai/"
+Documentation = "https://xpo.dynd.ai/"
 Repository = "https://git.cafe/dynd/xpo"
 
 [tool.maturin]

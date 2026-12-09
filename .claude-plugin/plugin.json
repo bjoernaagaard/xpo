@@ -6,7 +6,7 @@
     "name": "Bjørn Aagaard",
     "url": "https://git.cafe/dynd"
   },
-  "homepage": "https://xpo-docs.aagaardbs.workers.dev/",
+  "homepage": "https://xpo.dynd.ai/",
   "repository": "https://git.cafe/dynd/xpo",
   "license": "MIT",
   "mcpServers": "./mcp.json",

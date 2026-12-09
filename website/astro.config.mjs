@@ -3,7 +3,7 @@ import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
 
 const REPO_URL = 'https://git.cafe/dynd/xpo';
-const siteUrl = new URL(process.env.XPO_DOCS_URL ?? 'https://xpo-docs.aagaardbs.workers.dev/');
+const siteUrl = new URL(process.env.XPO_DOCS_URL ?? 'https://xpo.dynd.ai/');
 
 export default defineConfig({
   site: siteUrl.origin,
