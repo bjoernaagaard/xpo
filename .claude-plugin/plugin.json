@@ -1,6 +1,6 @@
 {
   "name": "xpo",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Durable Duroxide analysis and workflow orchestrator for Python data prep, time series, feature engineering, modeling, math opt, and DSPy over CLI and MCP 2026-07-28 (10 tools, resources, prompts, tasks).",
   "author": {
     "name": "Bjørn Aagaard",
