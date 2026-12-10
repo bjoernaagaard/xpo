@@ -36,3 +36,7 @@ ignore = ["D", "COM812", "ISC001", "CPY"]
 
 [tool.ty.rules]
 import-not-found = "ignore"
+
+[tool.uv]
+# Rust/maturin package: uv run must not lock or sync this repo as a uv project.
+managed = false
