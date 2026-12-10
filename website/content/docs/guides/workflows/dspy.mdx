@@ -1,0 +1,22 @@
+---
+title: DSPy program workflow
+description: Audit DSPy 3.5 signatures, held-out evaluation splits, teleprompter hygiene, and trace contracts.
+---
+
+Audit DSPy 3.5 signatures, held-out evaluation splits, teleprompter hygiene, and trace contracts.
+
+## Run survey and durable workflow
+
+```sh
+xpo workflow survey dspy src/ --format json
+xpo workflow start dspy src/ --format json
+```
+
+## Built-in AST checks
+
+`xpo` automatically checks for: `unsplit-teleprompter`.
+
+## Full catalog and playbook
+
+- Inspect every fact and checklist question in the [`dspy` workflow reference](/reference/workflows/dspy/).
+- Read the paired playbook: [`dspy-program`](/reference/playbooks/dspy-program/).

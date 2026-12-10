@@ -1,0 +1,22 @@
+---
+title: Mathematical optimization workflow
+description: Check LP, MILP, and convex solver status verification, Big-M scaling, and feasibility diagnostics.
+---
+
+Check LP, MILP, and convex solver status verification, Big-M scaling, and feasibility diagnostics.
+
+## Run survey and durable workflow
+
+```sh
+xpo workflow survey math-opt src/ --format json
+xpo workflow start math-opt src/ --format json
+```
+
+## Built-in AST checks
+
+`xpo` automatically checks for: `unchecked-solver-status, huge-big-m-constant`.
+
+## Full catalog and playbook
+
+- Inspect every fact and checklist question in the [`math-opt` workflow reference](/reference/workflows/math-opt/).
+- Read the paired playbook: [`math-opt`](/reference/playbooks/math-opt/).

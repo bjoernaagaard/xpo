@@ -1,0 +1,13 @@
+---
+title: Register sidecar index with xpd find
+description: Export xpo workflows and playbooks as a schema_version 2 sidecar index auto-discovered by xpd find.
+---
+
+`xpo sidecar` writes a `schema_version: 2` index containing all 13 entries (6 `xpo/workflow/<slug>` + 7 `xpo/recipe/<slug>` playbooks).
+
+```sh
+mkdir -p ~/.local/share/xpd/indexes.d
+xpo sidecar --out ~/.local/share/xpd/indexes.d/xpo.json
+```
+
+`xpd find` automatically scans `.xpd/indexes/`, `$XDG_DATA_HOME/xpd/indexes.d/`, and `XPD_EXTRA_INDEXES` (unless `XPD_NO_EXTRA_INDEXES=1`), letting agents discover `xpo` workflows and playbooks alongside Python library APIs.

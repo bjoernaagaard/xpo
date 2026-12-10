@@ -1,0 +1,12 @@
+---
+title: How xpd, xpo, and xpv fit together
+description: Division of labor across static Python linting (xpd), durable analysis orchestration (xpo), and 19-book visual inspection (xpv).
+---
+
+| Tool | Responsibility | State model | Docs |
+| --- | --- | --- | --- |
+| **`xpd`** | Static Python linting, autofixes, and library API index | Stateless per run | [xpd.dynd.ai](https://xpd.dynd.ai/) |
+| **`xpo`** | Durable 6-domain analysis workflows, playbooks, `audit`, and `quest` routing | Durable `.xpo/ledger.sqlite` | [xpo.dynd.ai](https://xpo.dynd.ai/) |
+| **`xpv`** | Headless Chrome visual rendering, WCAG/CVD probes, and 19-book catalog | Stateless per run | [xpv.dynd.ai](https://xpv.dynd.ai/) |
+
+Use `xpo quest` to route a multi-step goal across all three, and `xpo audit` to verify static code health and durable workflow closure together.

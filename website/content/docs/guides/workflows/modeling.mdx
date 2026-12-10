@@ -1,0 +1,22 @@
+---
+title: Modeling and evaluation workflow
+description: Track model selection, calibration, MAPIE uncertainty, asymmetric loss, and explainability.
+---
+
+Track model selection, calibration, MAPIE uncertainty, asymmetric loss, and explainability.
+
+## Run survey and durable workflow
+
+```sh
+xpo workflow survey modeling src/ --format json
+xpo workflow start modeling src/ --format json
+```
+
+## Built-in AST checks
+
+`xpo` automatically checks for: `unseeded-randomness, accuracy-on-imbalanced`.
+
+## Full catalog and playbook
+
+- Inspect every fact and checklist question in the [`modeling` workflow reference](/reference/workflows/modeling/).
+- Read the paired playbook: [`modeling`](/reference/playbooks/modeling/).

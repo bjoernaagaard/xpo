@@ -1,0 +1,10 @@
+{
+  "title": "How-to Guides",
+  "pages": [
+    "ci-audit",
+    "workflows",
+    "mcp-agents",
+    "ledger-ops",
+    "sidecar-discovery"
+  ]
+}

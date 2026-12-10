@@ -1,0 +1,22 @@
+---
+title: Data preparation workflow
+description: Audit cleaning, joins, deduplication, schema validation, and imputation pipelines.
+---
+
+Audit cleaning, joins, deduplication, schema validation, and imputation pipelines.
+
+## Run survey and durable workflow
+
+```sh
+xpo workflow survey data-prep src/ --format json
+xpo workflow start data-prep src/ --format json
+```
+
+## Built-in AST checks
+
+`xpo` automatically checks for: `sentinel-or-zero-imputation, unscoped-drop-duplicates`.
+
+## Full catalog and playbook
+
+- Inspect every fact and checklist question in the [`data-prep` workflow reference](/reference/workflows/data-prep/).
+- Read the paired playbook: [`feature-representation`](/reference/playbooks/feature-representation/).

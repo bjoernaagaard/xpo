@@ -1,0 +1,17 @@
+---
+title: Why durable Duroxide workflows
+description: How SQLite plus Duroxide 0.2.1 replaces ephemeral checklists with resumable, evidence-backed review runs.
+---
+
+Ad-hoc checklists inside chat transcripts vanish across session resets and compaction. `xpo` persists every workflow run inside a local `.xpo/ledger.sqlite` database driven by an embedded Duroxide `0.2.1` SQLite provider (verified by 234 conformance tests).
+
+```mermaid
+flowchart LR
+    A["start_run"] --> B["Duroxide xpo::ledger"]
+    B --> C["xpa_runs (open)"]
+    C --> D["record_answer -> xpa_answers"]
+    D --> E["finish_run (strict gate)"]
+    E --> F["xpa_runs (finished)"]
+```
+
+Because state lives in SQLite, any terminal command, CI job, or MCP session can resume an open run, inspect unanswered questions, and verify proof before closing.

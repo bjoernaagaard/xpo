@@ -19,7 +19,7 @@ Use `xpo` to plan cross-tool work, run read-only domain surveys, and persist evi
 | Run unified project audit | `xpo audit <paths> --format json` |
 | Read-only domain survey | `xpo workflow survey <workflow> <paths> --format json` |
 | Start durable workflow ledger | `xpo workflow start <workflow> <paths> --format json` |
-| Record evidence-backed answer | `xpo workflow answer <run> <qid> --reason "<proof>" --format json` |
+| Record evidence-backed answer | `xpo workflow answer <run> <qid> "<proof>" --format json` |
 | Close workflow run | `xpo workflow finish <run> --format json` |
 | Inspect embedded catalogs | `xpo catalog [workflow] --format json` |
 | Start MCP 2026-07-28 server | `xpo mcp --root .` (or `--transport http`) |

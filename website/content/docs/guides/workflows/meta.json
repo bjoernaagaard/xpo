@@ -1,0 +1,11 @@
+{
+  "title": "Domain Workflows",
+  "pages": [
+    "data-prep",
+    "time-series",
+    "feature-engineering",
+    "modeling",
+    "math-opt",
+    "dspy"
+  ]
+}

@@ -1,0 +1,10 @@
+---
+title: Ledger debt model
+description: How open runs, blocking AST findings, and unanswered checklist questions roll up into xpo audit.
+---
+
+Every open run in `xpa_runs` carries two distinct obligations:
+1. **Mechanical AST findings**: deterministic code faults caught by `src/domains.rs` (`blocking` or `warning`).
+2. **Evidence-backed checklist answers**: domain questions from `catalog/*.yml` answered in `xpa_answers` with a non-empty `reason`.
+
+`xpo workflow finish` enforces strict closure: zero blocking findings and zero open questions (unless overridden with `--force`). Meanwhile, `xpo audit` aggregates every unclosed run into `ledger_debt` (`open_runs`, `unanswered_questions`, `open_run_ids`) so unfinished analytical reviews remain visible across commits.

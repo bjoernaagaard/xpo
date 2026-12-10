@@ -1,0 +1,46 @@
+---
+title: Get started with xpo
+description: Durable Duroxide 0.2.1 analysis workflows, unified cross-tool project audits, and goal-driven quests across xpd, xpo, and xpv.
+---
+
+`xpo` runs 6 durable SQLite + Duroxide analysis workflows (`data-prep`, `time-series`, `feature-engineering`, `modeling`, `math-opt`, `dspy`), ships 7 embedded analysis playbooks, rolls up cross-tool project audits with `xpd`, and routes multi-step quests across `xpd`, `xpo`, and `xpv`.
+
+```mermaid
+flowchart LR
+    A["xpo quest"] --> B["xpd check"]
+    B --> C["xpo workflow start"]
+    C --> D["xpo workflow answer"]
+    D --> E["xpo workflow finish"]
+    E --> F["xpv look + xpo audit"]
+```
+
+## Install and run in one command
+
+```sh
+uvx xpo commands --format json
+```
+
+## Quick start
+
+```sh title="Survey, persist, audit, and plan"
+# Read-only domain survey (no ledger mutation)
+xpo workflow survey time-series src/ --format json
+
+# Start a durable workflow run in .xpo/ledger.sqlite
+xpo workflow start time-series forecast.py --format json
+
+# Unified rollup: xpd check + all 6 workflow surveys + open ledger debt
+xpo audit src/ --format json
+
+# Route a goal across xpd, xpo, and xpv
+xpo quest "forecast demand and verify chart" --paths src/ --format json
+```
+
+## Where to go next
+
+| Goal | Start with |
+| --- | --- |
+| Plan a cross-tool quest from scratch | [First cross-tool quest](/tutorials/first-quest/) |
+| Complete a durable workflow run end to end | [First durable workflow](/tutorials/first-durable-workflow/) |
+| Gate CI on unified audits and open ledger debt | [Unified CI audits](/guides/ci-audit/) |
+| Browse all 6 workflows, 7 playbooks, and 9 MCP tools | [Workflow Catalog](/reference/workflows/) and [Analysis Playbooks](/reference/playbooks/) |

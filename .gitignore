@@ -8,3 +8,7 @@ dist
 /site
 .astro
 node_modules
+website/out
+website/.next
+website/.source
+website/content/docs/reference
