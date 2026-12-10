@@ -260,7 +260,7 @@ const COMMAND_SPECS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "mcp",
-        summary: "Run MCP 2026-07-28 server (9 tools, resources, SEP-2640 skills, prompts, completions, SEP-2663 tasks, stdio/HTTP)",
+        summary: "Run MCP 2026-07-28 server (10 tools, resources, prompts, completions, SEP-2663 tasks, stdio/HTTP)",
         example: "xpo mcp --root .",
     },
 ];
@@ -521,7 +521,7 @@ fn handle_quest(args: &QuestArgs) -> Result<()> {
 
 fn handle_sidecar(args: &SidecarArgs) -> Result<()> {
     if let Some(path) = &args.out {
-        write_sidecar_file(path)
+        write_sidecar_file(path).map(drop)
     } else {
         let mut out = anstream::stdout().lock();
         writeln!(out, "{}", build_sidecar_json()?)?;

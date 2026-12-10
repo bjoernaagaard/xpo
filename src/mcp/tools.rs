@@ -30,8 +30,10 @@ use crate::ledger::{
 use crate::mcp::root::{ProjectPolicy, ProjectRoot, RootResolution, uses_mrtr};
 use crate::quest::{QuestPlan, plan_quest};
 use crate::rusqlite_provider::RusqliteProvider;
+use crate::sidecar::write_sidecar_file;
 
 const DEFAULT_DB: &str = ".xpo/ledger.sqlite";
+const DEFAULT_SIDECAR: &str = ".xpd/indexes/xpo.json";
 const ANSWER_ELICIT_KEY: &str = "workflow_answer_reason";
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -174,6 +176,25 @@ struct ProviderCheckOutput {
     running_instances: u64,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+struct SidecarInput {
+    /// Output path inside the project root (default `.xpd/indexes/xpo.json`, which xpd `find` auto-discovers).
+    #[serde(default)]
+    out: Option<String>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+struct SidecarOutput {
+    /// Sidecar index schema version (always 2).
+    schema_version: u32,
+    /// Indexed package name (`xpo`).
+    package: String,
+    /// Number of index entries written.
+    entries: usize,
+    /// Absolute path of the written sidecar JSON file.
+    output: String,
+}
+
 fn read_only_annotations(title: &str) -> ToolAnnotations {
     ToolAnnotations::with_title(title)
         .read_only(true)
@@ -273,6 +294,14 @@ pub(crate) fn list_tools() -> ListToolsResult {
         .with_title("Check Duroxide Provider")
         .with_output_schema::<ProviderCheckOutput>()
         .with_annotations(idempotent_write_annotations("Check Duroxide Provider")),
+        Tool::new(
+            "sidecar",
+            "Write the schema_version 2 xpo sidecar index (default `.xpd/indexes/xpo.json`) so xpd `find` can search xpo workflows and playbooks.",
+            schema_for_type::<SidecarInput>(),
+        )
+        .with_title("Write xpd Sidecar Index")
+        .with_output_schema::<SidecarOutput>()
+        .with_annotations(ledger_write_annotations("Write xpd Sidecar Index")),
     ];
     ListToolsResult::with_all_items(tools)
 }
@@ -357,6 +386,15 @@ pub(crate) async fn call_tool(
                 RootStep::NeedInput(res) => return Ok(CallToolResponse::InputRequired(res)),
             };
             let out = run_provider_check(&root, &input).await;
+            Ok(CallToolResponse::Complete(result_to_tool(out)?))
+        }
+        "sidecar" => {
+            let input: SidecarInput = parse_args(args)?;
+            let root = match resolve_or_return(policy, &context, responses).await? {
+                RootStep::Ready(r) => r,
+                RootStep::NeedInput(res) => return Ok(CallToolResponse::InputRequired(res)),
+            };
+            let out = run_sidecar(&root, &input);
             Ok(CallToolResponse::Complete(result_to_tool(out)?))
         }
         other => Err(McpError::method_not_found_with_message(format!(
@@ -672,6 +710,17 @@ async fn run_provider_check(
         db: db.display().to_string(),
         total_instances: metrics.total_instances,
         running_instances: metrics.running_instances,
+    })
+}
+
+fn run_sidecar(root: &ProjectRoot, input: &SidecarInput) -> Result<SidecarOutput> {
+    let path = root.resolve_inside(input.out.as_deref().unwrap_or(DEFAULT_SIDECAR))?;
+    let entries = write_sidecar_file(&path)?;
+    Ok(SidecarOutput {
+        schema_version: 2,
+        package: "xpo".to_string(),
+        entries,
+        output: path.display().to_string(),
     })
 }
 

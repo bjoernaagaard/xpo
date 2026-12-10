@@ -10,5 +10,5 @@ Durable Duroxide analysis and workflow orchestrator for Python data science, for
 - `xpo quest "<goal>" --paths <paths>`: Routes goals across `xpd` (static lint/find), `xpo` (durable workflows), and `xpv` (visual chart/table inspection).
 - `xpo catalog [workflow]`: Inspect embedded catalogs for all 6 workflows and 7 analysis playbooks.
 - `xpo provider check --db <sqlite>`: Verify bundled Duroxide SQLite provider and 13 migrations.
-- `xpo sidecar --out <path>`: Export `schema_version: 2` sidecar index JSON auto-discovered by `xpd find`.
-- `xpo mcp [--root DIR] [--transport stdio|http] [--host 127.0.0.1] [--port 8000]`: Official Rust `rmcp` MCP `2026-07-28` server (9 structured tools, self-contained instructions, `xpo://` resources & templates, 4 prompts, completions, SEP-2663 tasks, MRTR elicitation/roots, and opt-in Streamable HTTP with `XPO_MCP_AUTH_TOKEN`).
+- `xpo sidecar --out <path>`: Export `schema_version: 2` sidecar index JSON auto-discovered by `xpd find` (the MCP `sidecar` tool writes `.xpd/indexes/xpo.json` by default).
+- `xpo mcp [--root DIR] [--transport stdio|http] [--host 127.0.0.1] [--port 8000]`: Official Rust `rmcp` MCP `2026-07-28` server (10 structured tools, self-contained instructions, `xpo://` resources & templates, 4 prompts, completions, SEP-2663 tasks, MRTR elicitation/roots, and opt-in Streamable HTTP with `XPO_MCP_AUTH_TOKEN`).

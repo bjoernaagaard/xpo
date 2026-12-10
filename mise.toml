@@ -100,8 +100,34 @@ with tempfile.TemporaryDirectory() as tmp:
         tool_names = {tool["name"] for tool in tools_res}
         expected_tools = {
             "workflow_survey", "audit_project", "quest_plan", "workflow_catalog",
-            "workflow_start", "workflow_status", "workflow_answer", "workflow_finish", "provider_check",
+            "workflow_start", "workflow_status", "workflow_answer", "workflow_finish",
+            "provider_check", "sidecar",
         }
+
+        # CLI-to-MCP parity gate: every CLI command (and subcommand) needs an MCP tool.
+        cli_only = {"commands", "mcp", "help"}
+        cli_to_mcp = {
+            "audit": "audit_project", "quest": "quest_plan", "catalog": "workflow_catalog",
+            "sidecar": "sidecar",
+        }
+        cli_groups = {"workflow", "provider"}  # subcommand <sub> maps to tool <group>_<sub>
+        manifest = json.loads(subprocess.check_output([bin_path, "commands", "--format", "json"], text=True))
+        required_tools = set()
+        for entry in manifest["commands"]:
+            name = entry["name"]
+            if name in cli_only:
+                continue
+            if name in cli_groups:
+                help_text = subprocess.check_output([bin_path, name, "--help"], text=True)
+                section = help_text.split("Commands:", 1)[1].split("\n\n", 1)[0]
+                subs = [line.split()[0] for line in section.splitlines() if line.strip()]
+                required_tools |= {f"{name}_{sub}" for sub in subs if sub not in cli_only}
+            elif name in cli_to_mcp:
+                required_tools.add(cli_to_mcp[name])
+            else:
+                raise AssertionError(f"xpo-smoke: CLI command '{name}' has no MCP mapping in cli_to_mcp")
+        missing_tools = sorted(required_tools - tool_names)
+        assert not missing_tools, f"xpo-smoke: CLI commands without MCP tools: {missing_tools}"
         assert expected_tools == tool_names, tool_names
         assert all("outputSchema" in tool for tool in tools_res)
 
@@ -162,6 +188,14 @@ with tempfile.TemporaryDirectory() as tmp:
         pget = call_2026(mcp_proc, 17, "prompts/get", {"name": "run_workflow", "arguments": {"workflow": "time-series"}})["result"]
         assert "time-series" in pget["messages"][0]["content"]["text"]
 
+        sidecar_mcp = call_2026(mcp_proc, 19, "tools/call", {"name": "sidecar", "arguments": {}})["result"]
+        sidecar_out = sidecar_mcp["structuredContent"]
+        sidecar_file = t / ".xpd" / "indexes" / "xpo.json"
+        assert sidecar_out["entries"] >= 1 and sidecar_out["output"] == str(sidecar_file.resolve()), sidecar_out
+        assert len(json.loads(sidecar_file.read_text())["entries"]) == sidecar_out["entries"]
+        sidecar_escape = call_2026(mcp_proc, 20, "tools/call", {"name": "sidecar", "arguments": {"out": "../escape.json"}})
+        assert sidecar_escape["result"]["isError"] is True, sidecar_escape
+
         comp = call_2026(mcp_proc, 18, "completion/complete", {"ref": {"type": "ref/prompt", "name": "run_workflow"}, "argument": {"name": "workflow", "value": "time"}})["result"]
         assert "time-series" in comp["completion"]["values"], comp
     finally:
@@ -176,7 +210,7 @@ with tempfile.TemporaryDirectory() as tmp:
     ]) + "\n"
     legacy_lines = [json.loads(l) for l in subprocess.check_output([bin_path, "mcp", "--root", str(t)], input=legacy_reqs, text=True).splitlines() if l.strip()]
     assert legacy_lines[0]["result"]["protocolVersion"] == "2025-11-25", legacy_lines
-    assert len(legacy_lines[1]["result"]["tools"]) == 9
+    assert len(legacy_lines[1]["result"]["tools"]) == 10
 
     # Opt-in Streamable HTTP + Bearer auth check
     import os, socket, urllib.error, urllib.request

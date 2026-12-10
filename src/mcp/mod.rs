@@ -1,7 +1,7 @@
 //! MCP `2026-07-28` server for `xpo` built on the official Rust `rmcp` SDK.
 //!
 //! Supports both stateless `2026-07-28` (`server/discover`, MRTR roots & elicitation,
-//! SEP-2640 skills, SEP-2663 tasks, SEP-2549 caching, JSON Schema 2020-12 structured outputs)
+//! SEP-2663 tasks, SEP-2549 caching, JSON Schema 2020-12 structured outputs)
 //! and backward-compatible `2025-11-25`..`2024-11-05` handshakes over `stdio` or opt-in
 //! Streamable HTTP with bearer-token protection off loopback.
 
@@ -263,7 +263,8 @@ fn server_instructions() -> String {
        `xpd` checks, all 6 workflow surveys, and open ledger debt.\n\
      - Call `workflow_catalog(workflow, playbook)` to inspect embedded facts, checklist \
        questions, and full domain playbooks (also readable at `xpo://workflows/{workflow}`, \
-       `xpo://playbooks/{slug}`, and `xpo://runs`)."
+       `xpo://playbooks/{slug}`, and `xpo://runs`).\n\
+     - Call `sidecar` to write `.xpd/indexes/xpo.json` so xpd `find` can search xpo APIs."
         .to_string()
 }
 

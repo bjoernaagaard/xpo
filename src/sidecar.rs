@@ -30,6 +30,11 @@ struct SidecarIndex {
 
 /// Builds the full `xpo` sidecar index JSON string.
 pub(crate) fn build_sidecar_json() -> Result<String> {
+    serde_json::to_string_pretty(&build_sidecar_index()?)
+        .context("xpo-sidecar: failed to serialize sidecar JSON")
+}
+
+fn build_sidecar_index() -> Result<SidecarIndex> {
     let catalog = Catalog::load()?;
     let mut entries = Vec::with_capacity(catalog.playbooks.len() + catalog.workflows.len());
     for pb in &catalog.playbooks {
@@ -54,19 +59,22 @@ pub(crate) fn build_sidecar_json() -> Result<String> {
             rules: wf.questions.iter().map(|q| q.id.clone()).collect(),
         });
     }
-    let index = SidecarIndex {
+    Ok(SidecarIndex {
         schema_version: 2,
         package: "xpo",
         version: env!("CARGO_PKG_VERSION"),
         entries,
-    };
-    serde_json::to_string_pretty(&index).context("xpo-sidecar: failed to serialize sidecar JSON")
+    })
 }
 
-/// Writes the `xpo` sidecar index JSON to `path`, creating parent directories when needed.
-pub(crate) fn write_sidecar_file(path: &Path) -> Result<()> {
-    let json = build_sidecar_json()?;
+/// Writes the `xpo` sidecar index JSON to `path`, creating parent directories when needed,
+/// and returns the number of entries written.
+pub(crate) fn write_sidecar_file(path: &Path) -> Result<usize> {
+    let index = build_sidecar_index()?;
+    let json = serde_json::to_string_pretty(&index)
+        .context("xpo-sidecar: failed to serialize sidecar JSON")?;
     ensure_parent_dir(path)?;
     fs::write(path, &json)
-        .with_context(|| format!("xpo-sidecar: failed to write {}", path.display()))
+        .with_context(|| format!("xpo-sidecar: failed to write {}", path.display()))?;
+    Ok(index.entries.len())
 }

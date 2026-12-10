@@ -409,8 +409,8 @@ ${toolRows.join('\n')}
   writePage(
     'mcp/resources.md',
     {
-      title: 'MCP Resources and Skills',
-      description: `${mcp.resources.length} static resources, ${mcp.templates.length} URI templates, and SEP-2640 skill discovery.`,
+      title: 'MCP Resources',
+      description: `${mcp.resources.length} static resources and ${mcp.templates.length} URI templates.`,
       editUrl: 'https://git.cafe/dynd/xpo/blob/main/src/mcp/surfaces.rs',
     },
     `## Static resources
