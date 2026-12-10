@@ -12,3 +12,4 @@ website/out
 website/.next
 website/.source
 website/content/docs/reference
+/uv.lock
