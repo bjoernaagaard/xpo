@@ -27,11 +27,10 @@ use hyper_util::rt::TokioIo;
 use rmcp::ErrorData as McpError;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CancelTaskParams, CompleteRequestParams,
-    CompleteResult, GetPromptRequestParams, GetPromptResponse, GetSkillRequestParams,
-    GetSkillResult, GetTaskParams, GetTaskResult, Implementation, ListPromptsResult,
-    ListResourceTemplatesResult, ListResourcesResult, ListSkillsResult, ListToolsResult,
-    PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse, ServerCapabilities,
-    ServerConfig, UpdateTaskParams,
+    CompleteResult, GetPromptRequestParams, GetPromptResponse, GetTaskParams, GetTaskResult,
+    Implementation, ListPromptsResult, ListResourceTemplatesResult, ListResourcesResult,
+    ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse,
+    ServerCapabilities, ServerConfig, UpdateTaskParams,
 };
 use rmcp::service::{RequestContext, RoleServer};
 use rmcp::task_manager::TaskManager;
@@ -141,7 +140,6 @@ impl ServerHandler for XpoMcpServer {
             .enable_resources()
             .enable_prompts()
             .enable_completions()
-            .enable_skills()
             .enable_tasks()
             .build();
         let mut info = Implementation::new("xpo", env!("CARGO_PKG_VERSION"));
@@ -219,22 +217,6 @@ impl ServerHandler for XpoMcpServer {
         std::future::ready(surfaces::complete(&request, &self.policy))
     }
 
-    fn list_skills(
-        &self,
-        _request: Option<PaginatedRequestParams>,
-        _context: RequestContext<RoleServer>,
-    ) -> impl std::future::Future<Output = Result<ListSkillsResult, McpError>> + Send + '_ {
-        std::future::ready(Ok(surfaces::list_skills()))
-    }
-
-    fn get_skill(
-        &self,
-        request: GetSkillRequestParams,
-        _context: RequestContext<RoleServer>,
-    ) -> impl std::future::Future<Output = Result<GetSkillResult, McpError>> + Send + '_ {
-        std::future::ready(surfaces::get_skill(&request.uri))
-    }
-
     fn get_task(
         &self,
         request: GetTaskParams,
@@ -268,17 +250,21 @@ impl ServerHandler for XpoMcpServer {
 }
 
 fn server_instructions() -> String {
-    format!(
-        "xpo orchestrates durable Duroxide analysis workflows (data-prep, time-series, \
-         feature-engineering, modeling, math-opt, dspy), cross-tool project audits (with xpd), \
-         and xpd/xpo/xpv quests.\n\
-         - Call `quest_plan` to route an analysis goal across xpd, xpo, and xpv.\n\
-         - Call `workflow_survey` for fast read-only AST + checklist surveys, or `workflow_start` \
-           -> `workflow_answer` -> `workflow_finish` to persist evidence-backed gates in `.xpo/ledger.sqlite`.\n\
-         - Call `audit_project` (or pass `background: true` on task-capable clients) to run xpd + all 6 workflows + ledger debt.\n\
-         - Read `xpo://workflows/{{workflow}}`, `xpo://playbooks/{{slug}}`, `xpo://runs`, and `{}` for full playbooks and guidance.",
-        surfaces::SKILL_URI
-    )
+    "xpo orchestrates durable Duroxide analysis workflows (`data-prep`, `time-series`, \
+     `feature-engineering`, `modeling`, `math-opt`, `dspy`), cross-tool project audits (with \
+     `xpd`), and `xpd`/`xpo`/`xpv` quests directly through this server's tools.\n\
+     - Call `quest_plan(goal, paths)` to route an open-ended objective into ordered MCP steps \
+       (`mcp_server`, `mcp_tool`, `mcp_arguments`) across `xpd`, `xpo`, and `xpv`.\n\
+     - Call `workflow_survey(workflow, paths)` for a fast read-only AST + checklist survey, or \
+       run the durable ledger loop `workflow_start` -> `workflow_answer` (evidence-backed \
+       reasons) -> `workflow_finish` persisted in `.xpo/ledger.sqlite` (inspect with \
+       `workflow_status` and verify storage with `provider_check`).\n\
+     - Call `audit_project(paths)` (pass `background: true` on task-capable clients) to combine \
+       `xpd` checks, all 6 workflow surveys, and open ledger debt.\n\
+     - Call `workflow_catalog(workflow, playbook)` to inspect embedded facts, checklist \
+       questions, and full domain playbooks (also readable at `xpo://workflows/{workflow}`, \
+       `xpo://playbooks/{slug}`, and `xpo://runs`)."
+        .to_string()
 }
 
 /// Runs the `xpo` MCP server on stdio or Streamable HTTP.

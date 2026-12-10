@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use schemars::JsonSchema;
 use serde::Serialize;
+use serde_json::{Value, json};
 
 use crate::catalog::WorkflowKind;
 
@@ -14,6 +15,9 @@ pub(crate) struct QuestStep {
     pub(crate) tool: &'static str,
     pub(crate) workflow: Option<String>,
     pub(crate) command: String,
+    pub(crate) mcp_server: &'static str,
+    pub(crate) mcp_tool: &'static str,
+    pub(crate) mcp_arguments: Value,
     pub(crate) reason: String,
 }
 
@@ -29,24 +33,29 @@ pub(crate) struct QuestPlan {
 /// Builds a deterministic cross-tool quest plan routing across `xpd`, `xpo`, and `xpv`.
 pub(crate) fn plan_quest(goal: &str, paths: &[PathBuf]) -> QuestPlan {
     let lower = goal.to_ascii_lowercase();
-    let target_arg = if paths.is_empty() {
-        ".".to_string()
+    let path_strings: Vec<String> = if paths.is_empty() {
+        vec![".".to_string()]
     } else {
-        paths
-            .iter()
-            .map(|p| p.display().to_string())
-            .collect::<Vec<_>>()
-            .join(" ")
+        paths.iter().map(|p| p.display().to_string()).collect()
     };
+    let target_arg = path_strings.join(" ");
 
     let mut steps = Vec::new();
-    let mut push_step = |tool: &'static str, wf: Option<&str>, command: String, reason: &str| {
+    let mut push_step = |tool: &'static str,
+                         wf: Option<&str>,
+                         command: String,
+                         mcp_tool: &'static str,
+                         mcp_arguments: Value,
+                         reason: &str| {
         let order = steps.len() + 1;
         steps.push(QuestStep {
             order,
             tool,
             workflow: wf.map(str::to_string),
             command,
+            mcp_server: tool,
+            mcp_tool,
+            mcp_arguments,
             reason: reason.to_string(),
         });
     };
@@ -54,7 +63,9 @@ pub(crate) fn plan_quest(goal: &str, paths: &[PathBuf]) -> QuestPlan {
     push_step(
         "xpd",
         None,
-        format!("xpd check {target_arg} --strict-clean --format json"),
+        format!("xpd audit {target_arg} --strict-clean --format json"),
+        "audit",
+        json!({"paths": path_strings, "strict_clean": true}),
         "Run fast static lint and autofix audit before domain workflow gates.",
     );
 
@@ -64,6 +75,8 @@ pub(crate) fn plan_quest(goal: &str, paths: &[PathBuf]) -> QuestPlan {
             "xpo",
             Some(slug),
             format!("xpo workflow start {slug} {target_arg} --format json"),
+            "workflow_start",
+            json!({"workflow": slug, "paths": path_strings}),
             wf.summary(),
         );
     }
@@ -82,10 +95,16 @@ pub(crate) fn plan_quest(goal: &str, paths: &[PathBuf]) -> QuestPlan {
             "look",
         ],
     ) {
+        let first_target = path_strings
+            .first()
+            .cloned()
+            .unwrap_or_else(|| ".".to_string());
         push_step(
             "xpv",
             Some("look"),
             format!("xpv look {target_arg} --format json"),
+            "look_inspect",
+            json!({"target": first_target}),
             "Inspect rendered chart/table/view via headless Chrome CDP and 19-book rules.",
         );
     }
@@ -94,6 +113,8 @@ pub(crate) fn plan_quest(goal: &str, paths: &[PathBuf]) -> QuestPlan {
         "xpo",
         Some("audit"),
         format!("xpo audit {target_arg} --format json"),
+        "audit_project",
+        json!({"paths": path_strings}),
         "Verify zero blocking workflow findings and zero open ledger debt.",
     );
 

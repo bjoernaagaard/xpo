@@ -1,5 +1,4 @@
-//! MCP resources, resource templates, embedded SEP-2640 skills, prompts, and
-//! argument completions for `xpo`.
+//! MCP resources, resource templates, prompts, and argument completions for `xpo`.
 
 use std::path::Path;
 use std::str::FromStr as _;
@@ -7,18 +6,15 @@ use std::str::FromStr as _;
 use rmcp::ErrorData as McpError;
 use rmcp::model::{
     Annotations, CacheScope, CompleteRequestParams, CompleteResult, CompletionInfo,
-    GetPromptRequestParams, GetPromptResult, GetSkillResult, ListPromptsResult,
-    ListResourceTemplatesResult, ListResourcesResult, ListSkillsResult, Prompt, PromptArgument,
-    PromptMessage, ReadResourceResult, Reference, Resource, ResourceContents, ResourceTemplate,
-    Role, Skill, SkillFrontmatter, SkillResource, SkillResources,
+    GetPromptRequestParams, GetPromptResult, ListPromptsResult, ListResourceTemplatesResult,
+    ListResourcesResult, Prompt, PromptArgument, PromptMessage, ReadResourceResult, Reference,
+    Resource, ResourceContents, ResourceTemplate, Role,
 };
 
 use crate::catalog::{Catalog, WorkflowKind};
 use crate::ledger::{list_runs, load_run};
 use crate::mcp::root::ProjectPolicy;
 
-pub(crate) const SKILL_URI: &str = "skill://xpo/SKILL.md";
-const SKILL_MD: &str = include_str!("../../skills/xpo/SKILL.md");
 const STATIC_CACHE_TTL_MS: u64 = 3_600_000;
 const DYNAMIC_CACHE_TTL_MS: u64 = 0;
 
@@ -36,42 +32,7 @@ fn assistant_annotations(priority: f32) -> Annotations {
         .with_audience(vec![Role::Assistant])
 }
 
-/// Builds the embedded SEP-2640 skill descriptor for `xpo`.
-pub(crate) fn embedded_skill() -> Skill {
-    let description = "Run durable Duroxide analysis workflows, cross-tool project audits, \
-        and xpd/xpo/xpv quests for Python data prep, time series, feature engineering, \
-        modeling, math optimization, and DSPy.";
-    let frontmatter = SkillFrontmatter::new("xpo", description);
-    let manifest = SkillResource::from_bytes(SKILL_URI, SKILL_MD.as_bytes());
-    Skill::new(
-        SKILL_URI,
-        frontmatter,
-        SkillResources::Files(vec![manifest]),
-    )
-}
-
-/// Handles SEP-2640 `skills/list`.
-pub(crate) fn list_skills() -> ListSkillsResult {
-    let mut result = ListSkillsResult::with_all_items(vec![embedded_skill()]);
-    result.ttl_ms = Some(STATIC_CACHE_TTL_MS);
-    result.cache_scope = Some(CacheScope::Public);
-    result
-}
-
-/// Handles SEP-2640 `skills/get`.
-pub(crate) fn get_skill(uri: &str) -> Result<GetSkillResult, McpError> {
-    if uri != SKILL_URI {
-        return Err(McpError::invalid_params(
-            format!("xpo-mcp: unknown skill URI '{uri}' (expected '{SKILL_URI}')"),
-            None,
-        ));
-    }
-    Ok(GetSkillResult::new(embedded_skill())
-        .with_ttl_ms(STATIC_CACHE_TTL_MS)
-        .with_cache_scope(CacheScope::Public))
-}
-
-/// Lists static MCP resources (including the embedded skill resource).
+/// Lists static MCP resources.
 pub(crate) fn list_resources() -> ListResourcesResult {
     let resources = vec![
         Resource::new(VERSION_URI, "version")
@@ -99,12 +60,6 @@ pub(crate) fn list_resources() -> ListResourcesResult {
             .with_title("Persisted Ledger Runs")
             .with_description("Live summary of workflow runs recorded in `.xpo/ledger.sqlite`.")
             .with_mime_type("application/json")
-            .with_annotations(assistant_annotations(0.9)),
-        Resource::new(SKILL_URI, "xpo-skill")
-            .with_title("xpo Agent Skill")
-            .with_description("Workflow instructions and command reference for xpo (SEP-2640).")
-            .with_mime_type("text/markdown")
-            .with_size(u64::try_from(SKILL_MD.len()).unwrap_or(0))
             .with_annotations(assistant_annotations(0.9)),
     ];
     let mut result = ListResourcesResult::with_all_items(resources);
@@ -144,7 +99,7 @@ pub(crate) fn list_resource_templates() -> ListResourceTemplatesResult {
     result
 }
 
-/// Reads any static resource, embedded skill, or template-matched resource URI.
+/// Reads any static resource or template-matched resource URI.
 pub(crate) fn read_resource(
     uri: &str,
     policy: &ProjectPolicy,
@@ -154,13 +109,6 @@ pub(crate) fn read_resource(
             uri,
             "text/plain",
             env!("CARGO_PKG_VERSION").to_string(),
-            STATIC_CACHE_TTL_MS,
-            CacheScope::Public,
-        )),
-        SKILL_URI => Ok(text_resource(
-            uri,
-            "text/markdown",
-            SKILL_MD.to_string(),
             STATIC_CACHE_TTL_MS,
             CacheScope::Public,
         )),
@@ -351,7 +299,7 @@ pub(crate) fn get_prompt(request: &GetPromptRequestParams) -> Result<GetPromptRe
             let paths = arg("paths").filter(|s| !s.trim().is_empty()).unwrap_or(".");
             let text = format!(
                 "Run the durable `{slug}` workflow ({summary}) on `{paths}`.\n\n\
-                 1. Read `xpo://workflows/{slug}` and `{SKILL_URI}` for checklist criteria.\n\
+                 1. Call `workflow_catalog(workflow=\"{slug}\")` or read `xpo://workflows/{slug}` for checklist criteria.\n\
                  2. Call `workflow_start` with workflow=\"{slug}\" and paths=[\"{paths}\"].\n\
                  3. Fix every blocking finding reported in `findings`.\n\
                  4. For each entry in `open_questions`, gather concrete code/data evidence and call \
