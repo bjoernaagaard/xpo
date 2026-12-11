@@ -11,14 +11,20 @@ description: >-
 
 Use `xpo` to plan cross-tool work, run read-only domain surveys, and persist evidence-backed checklist answers in `.xpo/ledger.sqlite`.
 
+## Verify scope
+
+Return the plan or survey for inspection. Repeat `--paths` per quest target and validate structured arguments instead of executing generated shell text. Compare files scanned with the requested scope. Stop on missing or zero coverage even on exit 0.
+Only start or update a ledger when requested. Check the existing database and run status first. Answer only returned open IDs with evidence. Recheck status before finishing. Report run ID, coverage, findings and unresolved questions. Never force completion.
+
 ## Commands
 
 | Goal | Command |
 | --- | --- |
-| Plan a cross-tool quest | `xpo quest "<goal>" --paths <paths> --format json` |
+| Plan a cross-tool quest | `xpo quest "<goal>" --paths "<path>" --format json` |
 | Run unified project audit | `xpo audit <paths> --format json` |
 | Read-only domain survey | `xpo workflow survey <workflow> <paths> --format json` |
 | Start durable workflow ledger | `xpo workflow start <workflow> <paths> --format json` |
+| Check run state | `xpo workflow status <run> --format json` |
 | Record evidence-backed answer | `xpo workflow answer <run> <qid> "<proof>" --format json` |
 | Close workflow run | `xpo workflow finish <run> --format json` |
 | Inspect embedded catalogs | `xpo catalog [workflow] --format json` |
