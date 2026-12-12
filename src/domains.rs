@@ -49,20 +49,75 @@ pub(crate) struct ParsedPythonFile {
     calls: Vec<(usize, String)>,
 }
 
-/// Reads and parses Python files once with `ast-grep` for one or more workflow scans.
-pub(crate) fn parse_python_files(files: &[PathBuf]) -> Vec<ParsedPythonFile> {
-    let mut parsed = Vec::with_capacity(files.len());
+#[derive(Debug, Clone, Serialize, JsonSchema, Default)]
+pub(crate) struct Coverage {
+    pub(crate) attempted: usize,
+    pub(crate) processed: usize,
+    pub(crate) skipped: Vec<String>,
+}
+
+impl Coverage {
+    pub(crate) fn complete(&self) -> bool {
+        self.skipped.is_empty() && self.processed > 0
+    }
+}
+
+pub(crate) fn parse_python_files(paths: &[PathBuf]) -> (Vec<ParsedPythonFile>, Coverage) {
+    let mut coverage = Coverage::default();
+    let mut files = BTreeSet::new();
+    for path in paths {
+        collect_py_recursive(path, &mut files, &mut coverage.skipped);
+    }
+    let mut parsed = Vec::new();
     for file in files {
-        let Ok(source) = fs::read_to_string(file) else {
-            continue;
+        let source = match fs::read_to_string(&file) {
+            Ok(s) => s,
+            Err(err) => {
+                coverage.skipped.push(format!("{}: {err}", file.display()));
+                continue;
+            }
         };
         let grep = AstGrep::new(&source, SupportLang::Python);
         let root = grep.root();
+        if root.dfs().any(|node| node.kind() == "ERROR") {
+            coverage
+                .skipped
+                .push(format!("{}: Python syntax error", file.display()));
+            continue;
+        }
         let mut calls = Vec::new();
-        for node in root.dfs() {
-            if node.kind() == "call" {
-                calls.push((node.start_pos().line() + 1, node.text().to_string()));
+        for node in root.dfs().filter(|n| n.kind() == "call") {
+            let (Some(function), Some(args)) = (node.field("function"), node.field("arguments"))
+            else {
+                continue;
+            };
+            let name = function
+                .field("attribute")
+                .unwrap_or_else(|| function.clone());
+            if name.kind() != "identifier" {
+                continue;
             }
+            let mut values = Vec::new();
+            for arg in args
+                .children()
+                .filter(|a| a.is_named() && a.kind() != "comment")
+            {
+                let value = arg.field("value").unwrap_or_else(|| arg.clone());
+                let mut value_text = match value.kind().as_ref() {
+                    "false" | "true" | "none" | "integer" | "float" | "unary_operator" => {
+                        value.text().replace(' ', "")
+                    }
+                    _ => "_".to_owned(),
+                };
+                if let Some(key) = arg.field("name") {
+                    value_text = format!("{}={value_text}", key.text());
+                }
+                values.push(value_text);
+            }
+            calls.push((
+                name.start_pos().line() + 1,
+                format!(".{}({})", name.text(), values.join(",")),
+            ));
         }
         parsed.push(ParsedPythonFile {
             file: file.display().to_string(),
@@ -70,13 +125,9 @@ pub(crate) fn parse_python_files(files: &[PathBuf]) -> Vec<ParsedPythonFile> {
             calls,
         });
     }
-    parsed
-}
-
-/// Scans Python files with `ast-grep` for domain findings belonging to `workflow`.
-pub(crate) fn scan_workflow(workflow: WorkflowKind, files: &[PathBuf]) -> Vec<DomainFinding> {
-    let parsed = parse_python_files(files);
-    scan_parsed_files(workflow, &parsed)
+    coverage.processed = parsed.len();
+    coverage.attempted = parsed.len() + coverage.skipped.len();
+    (parsed, coverage)
 }
 
 /// Evaluates `workflow` checks against pre-parsed Python files without re-reading disk.
@@ -102,38 +153,48 @@ pub(crate) fn scan_parsed_files(
         .collect()
 }
 
-/// Collects `.py` files from a mix of file and directory paths, sorted and deduplicated.
-pub(crate) fn collect_python_files(paths: &[PathBuf]) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    for path in paths {
-        collect_py_recursive(path, &mut out);
-    }
-    out.sort();
-    out.dedup();
-    out
-}
-
-fn collect_py_recursive(path: &Path, out: &mut Vec<PathBuf>) {
+fn collect_py_recursive(path: &Path, out: &mut BTreeSet<PathBuf>, skipped: &mut Vec<String>) {
     if path.is_file() {
-        if path.extension().and_then(|e| e.to_str()) == Some("py") {
-            out.push(path.to_path_buf());
+        if path.extension().is_some_and(|ext| ext == "py") {
+            out.insert(path.to_path_buf());
         }
         return;
     }
-    if let Ok(entries) = fs::read_dir(path) {
-        for entry in entries.flatten() {
-            let p = entry.path();
-            if let Some(name) = p.file_name().and_then(|n| n.to_str())
-                && (name.starts_with('.')
-                    || name == "target"
-                    || name == "__pycache__"
-                    || name == "node_modules")
-            {
+    let entries = match fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(err) => {
+            skipped.push(format!("{}: {err}", path.display()));
+            return;
+        }
+    };
+    for entry in entries {
+        let p = match entry {
+            Ok(entry) => entry.path(),
+            Err(err) => {
+                skipped.push(format!("{}: {err}", path.display()));
                 continue;
             }
-            collect_py_recursive(&p, out);
+        };
+        if p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+            n.starts_with('.') || matches!(n, "target" | "__pycache__" | "node_modules")
+        }) {
+            continue;
         }
+        if p.is_symlink() && !p.is_file() {
+            skipped.push(format!("{}: directory or broken symlink", p.display()));
+            continue;
+        }
+        collect_py_recursive(&p, out, skipped);
     }
+}
+
+fn argument<'a>(call: &'a str, key: &str, index: usize) -> Option<&'a str> {
+    let (_, args) = call.split_once('(')?;
+    let mut args = args.strip_suffix(')')?.split(',');
+    args.clone()
+        .filter_map(|s| s.split_once('='))
+        .find_map(|(k, v)| (k == key).then_some(v))
+        .or_else(|| args.nth(index).filter(|s| !s.contains('=')))
 }
 
 struct FindingSpec<'a> {
@@ -162,9 +223,11 @@ fn push_finding(
 
 fn check_data_prep(parsed: &ParsedPythonFile, findings: &mut Vec<DomainFinding>) {
     for (line, call) in &parsed.calls {
-        if call.contains(".fillna(0)")
-            || call.contains(".fillna(-999")
-            || call.contains(".fillna(-1)")
+        if call.starts_with(".fillna(")
+            && matches!(
+                argument(call, "value", 0),
+                Some("0" | "0.0" | "-1" | "-999")
+            )
         {
             push_finding(
                 findings,
@@ -179,7 +242,9 @@ fn check_data_prep(parsed: &ParsedPythonFile, findings: &mut Vec<DomainFinding>)
                 *line,
             );
         }
-        if call.contains(".drop_duplicates()") {
+        if call.starts_with(".drop_duplicates(")
+            && matches!(argument(call, "subset", 0), None | Some("" | "None"))
+        {
             push_finding(
                 findings,
                 &FindingSpec {
@@ -212,8 +277,8 @@ fn check_time_series(parsed: &ParsedPythonFile, findings: &mut Vec<DomainFinding
                 *line,
             );
         }
-        if (call.contains("train_test_split(") && !call.contains("shuffle=False"))
-            || (call.contains("KFold(") && call.contains("shuffle=True"))
+        if (call.starts_with(".train_test_split(") && !call.contains("shuffle=False"))
+            || (call.starts_with(".KFold(") && call.contains("shuffle=True"))
         {
             push_finding(
                 findings,
@@ -228,7 +293,7 @@ fn check_time_series(parsed: &ParsedPythonFile, findings: &mut Vec<DomainFinding
                 *line,
             );
         }
-        if call.contains(".rolling(") && call.contains("center=True") {
+        if call.starts_with(".rolling(") && argument(call, "center", 2) == Some("True") {
             push_finding(
                 findings,
                 &FindingSpec {
@@ -293,7 +358,7 @@ fn check_modeling(parsed: &ParsedPythonFile, findings: &mut Vec<DomainFinding>) 
     for (line, call) in &parsed.calls {
         if (call.contains("RandomForest")
             || call.contains("GradientBoosting")
-            || call.contains("train_test_split("))
+            || (call.starts_with(".train_test_split(") && !call.contains("shuffle=False")))
             && !call.contains("random_state=")
         {
             push_finding(

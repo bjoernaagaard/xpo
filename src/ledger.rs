@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::catalog::{Catalog, WorkflowKind, ensure_parent_dir, require_non_empty_reason};
-use crate::domains::{DomainFinding, collect_python_files, scan_workflow};
+use crate::domains::{Coverage, DomainFinding, parse_python_files, scan_parsed_files};
 use crate::rusqlite_provider::RusqliteProvider;
 
 /// Lifecycle status of a persisted workflow ledger run.
@@ -60,6 +60,7 @@ pub(crate) struct SurveyReport {
     pub(crate) schema_version: u32,
     pub(crate) workflow: WorkflowKind,
     pub(crate) files_scanned: usize,
+    pub(crate) coverage: Coverage,
     pub(crate) findings: Vec<DomainFinding>,
     pub(crate) open_questions: Vec<OpenQuestion>,
 }
@@ -141,8 +142,8 @@ fn now_ms() -> i64 {
 pub(crate) fn survey_workflow(workflow: WorkflowKind, paths: &[PathBuf]) -> Result<SurveyReport> {
     let catalog = Catalog::load()?;
     let wf = catalog.workflow(workflow);
-    let files = collect_python_files(paths);
-    let findings = scan_workflow(workflow, &files);
+    let (files, coverage) = parse_python_files(paths);
+    let findings = scan_parsed_files(workflow, &files);
     let open_questions = wf
         .questions
         .iter()
@@ -155,6 +156,7 @@ pub(crate) fn survey_workflow(workflow: WorkflowKind, paths: &[PathBuf]) -> Resu
         schema_version: 1,
         workflow,
         files_scanned: files.len(),
+        coverage,
         findings,
         open_questions,
     })
@@ -170,7 +172,7 @@ pub(crate) fn inspect_debt(db: &Path) -> Result<LedgerDebtSummary> {
             open_run_ids: Vec::new(),
         });
     }
-    let conn = ensure_ledger_schema(db)?;
+    let conn = Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     let mut stmt = conn.prepare(
         "SELECT run_id, questions_json FROM xpa_runs WHERE status = 'open' ORDER BY created_at_ms ASC",
     )?;
@@ -206,12 +208,16 @@ pub(crate) async fn start_run(
     paths: &[PathBuf],
     db: &Path,
 ) -> Result<RunState> {
+    let survey = survey_workflow(workflow, paths)?;
+    if !survey.coverage.complete() {
+        bail!("incomplete Python coverage: {:?}", survey.coverage);
+    }
     ensure_parent_dir(db)?;
     let url = format!("sqlite:{}?mode=rwc", db.display());
     let provider: Arc<dyn Provider> = Arc::new(RusqliteProvider::new(&url).await?);
     let run_id = format!("{}::{}", workflow.as_str(), Uuid::new_v4().simple());
     let client = Client::new(Arc::clone(&provider));
-    let survey = survey_workflow(workflow, paths)?;
+
     let input = serde_json::json!({
         "workflow": workflow.as_str(),
         "paths": paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),

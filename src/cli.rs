@@ -406,11 +406,12 @@ async fn handle_workflow(args: &WorkflowArgs) -> Result<()> {
             let report = survey_workflow((*workflow).into(), paths)?;
             emit_output(&report, *format, || {
                 format!(
-                    "xpo survey {} — {} files, {} findings, {} questions",
+                    "xpo survey {} — {} files, {} findings, {} questions, coverage {:?}",
                     report.workflow.as_str(),
                     report.files_scanned,
                     report.findings.len(),
-                    report.open_questions.len()
+                    report.open_questions.len(),
+                    report.coverage
                 )
             })
         }
@@ -491,6 +492,10 @@ fn handle_audit(args: &AuditArgs) -> Result<()> {
             report.ledger_debt.open_runs,
             report.ledger_debt.unanswered_questions
         )];
+        lines.push(format!(
+            "clean={} coverage={:?}",
+            report.clean, report.coverage
+        ));
         for wf in &report.workflows {
             if !wf.findings.is_empty() {
                 lines.push(format!(
