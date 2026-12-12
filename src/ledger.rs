@@ -101,6 +101,8 @@ pub(crate) struct LedgerDebtSummary {
     pub(crate) open_runs: usize,
     pub(crate) unanswered_questions: usize,
     pub(crate) open_run_ids: Vec<String>,
+    #[serde(skip)]
+    pub(crate) first_run: Option<RunState>,
 }
 
 fn ensure_ledger_schema(db: &Path) -> Result<Connection> {
@@ -170,35 +172,30 @@ pub(crate) fn inspect_debt(db: &Path) -> Result<LedgerDebtSummary> {
             open_runs: 0,
             unanswered_questions: 0,
             open_run_ids: Vec::new(),
+            first_run: None,
         });
     }
     let conn = Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let mut stmt = conn.prepare(
-        "SELECT run_id, questions_json FROM xpa_runs WHERE status = 'open' ORDER BY created_at_ms ASC",
-    )?;
-    let mut open_run_ids = Vec::new();
-    let mut unanswered = 0usize;
-    let rows = stmt.query_map([], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-    })?;
-    for row in rows {
-        let (run_id, questions_json) = row?;
-        let questions: Vec<OpenQuestion> = serde_json::from_str(&questions_json)
-            .with_context(|| format!("xpo-ledger: corrupt questions_json for run '{run_id}'"))?;
-        let answered_count: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM xpa_answers WHERE run_id = ?1",
-            params![&run_id],
-            |r| r.get(0),
-        )?;
-        let answered_usize = usize::try_from(answered_count).unwrap_or(0);
-        unanswered += questions.len().saturating_sub(answered_usize);
-        open_run_ids.push(run_id);
+    let mut stmt = conn
+        .prepare("SELECT run_id FROM xpa_runs WHERE status='open' ORDER BY created_at_ms,run_id")?;
+    let open_run_ids = stmt
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut first_run = None;
+    let mut unanswered = 0;
+    for id in &open_run_ids {
+        let run = load_run_with_conn(&conn, id, db)?;
+        unanswered += run.open_questions.len();
+        if first_run.is_none() {
+            first_run = Some(run);
+        }
     }
     Ok(LedgerDebtSummary {
         db: db.display().to_string(),
         open_runs: open_run_ids.len(),
         unanswered_questions: unanswered,
         open_run_ids,
+        first_run,
     })
 }
 

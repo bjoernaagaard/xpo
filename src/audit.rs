@@ -7,7 +7,7 @@ use std::process::Command;
 use anyhow::Result;
 use schemars::JsonSchema;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::catalog::WorkflowKind;
 use crate::domains::{Coverage, DomainFinding, parse_python_files, scan_parsed_files};
@@ -39,6 +39,7 @@ pub(crate) struct AuditReport {
     pub(crate) schema_version: u32,
     pub(crate) paths: Vec<String>,
     pub(crate) clean: bool,
+    pub(crate) next: Option<Value>,
     pub(crate) coverage: Coverage,
     pub(crate) xpd_check: XpdCheckSummary,
     pub(crate) workflows: Vec<WorkflowAuditEntry>,
@@ -69,17 +70,21 @@ pub(crate) fn audit_project(paths: &[PathBuf], db: &Path) -> Result<AuditReport>
     }
     let ledger_debt = inspect_debt(db)?;
 
+    let next = continuation(
+        &target_paths,
+        &coverage,
+        &xpd_check,
+        &workflows,
+        &ledger_debt,
+    );
     Ok(AuditReport {
         schema_version: 1,
         paths: target_paths
             .iter()
             .map(|p| p.display().to_string())
             .collect(),
-        clean: coverage.complete()
-            && xpd_check.ok
-            && xpd_check.findings_count == 0
-            && workflow_findings_total == 0
-            && ledger_debt.open_runs == 0,
+        clean: next.is_none(),
+        next,
         coverage,
         xpd_check,
         workflows,
@@ -138,4 +143,48 @@ fn run_xpd_check(paths: &[PathBuf]) -> XpdCheckSummary {
             error: Some(format!("xpo-audit: failed to invoke xpd: {err}")),
         },
     }
+}
+
+fn continuation(
+    paths: &[PathBuf],
+    coverage: &Coverage,
+    scan: &XpdCheckSummary,
+    workflows: &[WorkflowAuditEntry],
+    debt: &LedgerDebtSummary,
+) -> Option<Value> {
+    let db = &debt.db;
+    if !coverage.complete() || !scan.ok {
+        return Some(
+            json!({"server":"xpo","tool":"audit_project","arguments":{"paths":paths,"db":db},"reason":"Restore readable Python inputs and a working xpd scanner before retrying."}),
+        );
+    }
+    if scan.findings_count > 0 {
+        return Some(
+            json!({"server":"xpd","tool":"check","arguments":{"paths":paths},"reason":"Review static diagnostics."}),
+        );
+    }
+    if let Some(entry) = workflows
+        .iter()
+        .filter(|w| !w.findings.is_empty())
+        .max_by_key(|w| {
+            w.findings
+                .iter()
+                .any(|f| f.severity == crate::domains::FindingSeverity::Blocking)
+        })
+    {
+        return Some(
+            json!({"server":"xpo","tool":"workflow_survey","arguments":{"workflow":entry.workflow,"paths":paths},"reason":"Review workflow findings before starting or finishing a run."}),
+        );
+    }
+    let run = debt.first_run.as_ref()?;
+    let mut args = json!({"run_id":run.run_id,"db":db});
+    let tool = if !run.findings.is_empty() {
+        "workflow_status"
+    } else if let Some(question) = run.open_questions.first() {
+        args["question_id"] = json!(question.id);
+        "workflow_answer"
+    } else {
+        "workflow_finish"
+    };
+    Some(json!({"server":"xpo","tool":tool,"arguments":args}))
 }
