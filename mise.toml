@@ -16,11 +16,6 @@ CARGO_BUILD_JOBS = "6"
 description = "Build the Fumadocs documentation site into website/out/"
 run = """
 set -euo pipefail
-BIN="${XPO_BIN:-${CARGO_TARGET_DIR:-target}/release/xpo}"
-if [ ! -x "$BIN" ]; then
-  cargo build --release --quiet --bin xpo
-fi
-export XPO_BIN="$(realpath "$BIN")"
 cd website
 npm ci
 npm run build
@@ -93,10 +88,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert uvx, "xpo-smoke: the companion xpd launch needs uvx on PATH"
     uvx_only = launch_env("uvx-only", ["xpd", "uvx"], {"uvx": uvx})
     assert shutil.which("xpd", path=uvx_only["PATH"]) is None and shutil.which("uvx", path=uvx_only["PATH"])
-    clean_scanner = t / "clean-xpd"
-    clean_scanner.write_text("#!/bin/sh\nprintf '{\"issues\":[]}\\n'\n")
-    clean_scanner.chmod(0o755)
-    stale_only = launch_env("stale-only", ["xpd", "uvx"], {"xpd": clean_scanner})
+    scanner_path = subprocess.check_output([uvx, "--from", "xpd@latest", "which", "xpd"], text=True).strip()
+    stale_only = launch_env("stale-only", ["xpd", "uvx"], {"xpd": scanner_path})
     assert shutil.which("uvx", path=stale_only["PATH"]) is None and shutil.which("xpd", path=stale_only["PATH"])
     def audit(path, scanner=None, env=uvx_only):
         env = dict(env)
@@ -129,8 +122,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert not stale["xpd_check"]["ok"] and "uvx" in stale["xpd_check"]["error"] and not stale["clean"], stale
     assert stale["coverage"]["processed"] == 1 and any(w["findings"] for w in stale["workflows"]), stale
     assert not audit(source, "xpd", stale_only)["xpd_check"]["ok"]
-    chosen = audit(source, str(clean_scanner), stale_only)["xpd_check"]
-    assert chosen["ok"] and chosen["binary"] == str(clean_scanner) and chosen["binary_args"] == [], chosen
+    chosen = audit(source, scanner_path, stale_only)["xpd_check"]
+    assert chosen["ok"] and chosen["binary"] == scanner_path and chosen["binary_args"] == [], chosen
     for paths in [[], ["a plot.ts","b.ts"], ["a plot.ts","b.ts","b.ts"]]:
         plan = json.loads(subprocess.check_output([bin_path,"quest","review chart","--format","json",*[a for path in paths for a in ("--paths",path)]]))
         assert [s["mcp_tool"] for s in plan["steps"]] == ["look_inspect"]*len(set(paths)), plan
@@ -276,11 +269,8 @@ with tempfile.TemporaryDirectory() as tmp:
         assert bg_start["result"]["resultType"] == "task", bg_start
         task_id = bg_start["result"].get("taskId") or bg_start["result"]["task"]["taskId"]
         import time
-        deadline = time.monotonic() + 60
-        poll = 0
-        while time.monotonic() < deadline:
-            poll += 1
-            tresp = call_2026(mcp_proc, 100000 + poll, "tasks/get", {"taskId": task_id})["result"]
+        for poll in range(50):
+            tresp = call_2026(mcp_proc, 100 + poll, "tasks/get", {"taskId": task_id})["result"]
             tstate = tresp.get("task", tresp)
             if tstate["status"] in ("completed", "failed", "cancelled"):
                 assert tstate["status"] == "completed", tstate
