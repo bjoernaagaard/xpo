@@ -61,6 +61,45 @@ with tempfile.TemporaryDirectory() as tmp:
     finished = json.loads(subprocess.check_output([bin_path, "workflow", "finish", run_id, "--force", "--db", str(db), "--format", "json"], text=True))
     assert finished["status"] == "finished"
 
+    import os, shlex, shutil
+    def audit(path, scanner=None):
+        env = os.environ.copy()
+        if scanner:
+            env["XPD_BIN"] = scanner
+        return json.loads(subprocess.check_output([bin_path,"audit",str(path),"--db",str(t/"absent.sqlite"),"--format","json"],env=env))
+
+    cases = t / "inputs"
+    cases.mkdir()
+    source = cases / "two words.py"
+    source.write_text("train_test_split(X, y, shuffle = False)\nwrap(train_test_split(X, y, shuffle=True))\nprint('KFold(shuffle=True)')\nseries.rolling(3, None, True)\ndf.fillna(value = 0)\ndf.drop_duplicates( )\n")
+    (cases / "invalid.py").write_bytes(bytes([255]))
+    mixed = audit(cases)
+    assert mixed["coverage"]["attempted"] == 2 and mixed["coverage"]["processed"] == 1, mixed
+    assert len(mixed["coverage"]["skipped"]) == 1 and not mixed["clean"]
+    assert all(w["files_scanned"] == 1 for w in mixed["workflows"])
+    assert audit(t/"missing.py")["coverage"]["skipped"]
+    assert not (t/"absent.sqlite").exists()
+    findings = [(f["kind"],f["location"].split(":")[-1]) for w in mixed["workflows"] for f in w["findings"]]
+    assert [line for kind,line in findings if kind=="random-temporal-split"] == ["2"], findings
+    assert ("centered-rolling-leakage","4") in findings and ("sentinel-or-zero-imputation","5") in findings and ("unscoped-drop-duplicates","6") in findings
+    for scanner in [str(t/"absent"),"echo","true"]:
+        failed = audit(source,scanner)
+        assert not failed["xpd_check"]["ok"] and failed["xpd_check"]["error"] and not failed["clean"]
+    for paths in [[], ["a plot.ts","b.ts"], ["a plot.ts","b.ts","b.ts"]]:
+        plan = json.loads(subprocess.check_output([bin_path,"quest","review chart","--format","json",*[a for path in paths for a in ("--paths",path)]]))
+        assert [s["mcp_tool"] for s in plan["steps"]] == ["look_inspect"]*len(set(paths)), plan
+        assert [shlex.split(s["command"])[2] for s in plan["steps"]] == list(dict.fromkeys(paths))
+        assert [s["mcp_arguments"]["target"] for s in plan["steps"]] == list(dict.fromkeys(paths))
+    if shutil.which(os.environ.get("XPD_BIN","xpd")):
+        bad = t / "bad.py"
+        bad.write_text("import pandas as pd\ndf = pd.DataFrame({'a':[1,2],'k':[1,2]})\nother = df.copy()\nfor i,row in df.iterrows():\n    df['a'][i] = row['a'] * 2\ndf.dropna(inplace=True)\nm = pd.merge(df, other, on='k')\nout = pd.DataFrame()\nfor f in ['x.csv']:\n    out = pd.concat([out,pd.read_csv(f)])\n")
+        report = audit(bad)
+        assert report["xpd_check"]["ok"] and report["xpd_check"]["findings_count"] == 5, report
+        assert not report["clean"] and len(report["xpd_check"]["issues"])==5
+        plain = t / "plain.py"
+        plain.write_text("value = 1\n")
+        assert audit(plain)["clean"]
+
     meta = {
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientInfo": {"name": "xpo-smoke", "version": "1.0"},
