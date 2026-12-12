@@ -82,6 +82,10 @@ with tempfile.TemporaryDirectory() as tmp:
     findings = [(f["kind"],f["location"].split(":")[-1]) for w in mixed["workflows"] for f in w["findings"]]
     assert [line for kind,line in findings if kind=="random-temporal-split"] == ["2"], findings
     assert ("centered-rolling-leakage","4") in findings and ("sentinel-or-zero-imputation","5") in findings and ("unscoped-drop-duplicates","6") in findings
+    split_case = t / "splits.py"
+    split_case.write_text("def group(X,y):\n    train_test_split(X,y,random_state=1)\n    cross_val_score(m,X,y,cv=GroupKFold(3))\n    cross_val_score(m,Z,y,cv=GroupKFold(3))\ndef time(X,y):\n    cv=TimeSeriesSplit()\n    train_test_split(X,y,random_state=1)\n    cross_val_score(m,X,y,cv=cv)\n    cv.split(X,y)\ndef other(X,y):\n    train_test_split(X,y,shuffle=False)\n    cross_val_score(m,X,y,cv=TimeSeriesSplit())\n")
+    mismatches = [f["location"].split(":")[-1] for w in audit(split_case)["workflows"] for f in w["findings"] if f["kind"]=="split-mismatch"]
+    assert mismatches == ["3","8","9"], mismatches
     for scanner in [str(t/"absent"),"echo","true"]:
         failed = audit(source,scanner)
         assert not failed["xpd_check"]["ok"] and failed["xpd_check"]["error"] and not failed["clean"]
