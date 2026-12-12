@@ -407,9 +407,8 @@ fn split_mismatches(root: &PythonNode<'_>) -> Vec<usize> {
         };
         let mut positional = args
             .children()
-            .filter(|a| a.is_named() && a.kind() != "comment")
-            .skip(offset);
-        let (Some(x), Some(y)) = (positional.next(), positional.next()) else {
+            .filter(|a| a.is_named() && a.kind() != "comment");
+        let (Some(x), Some(y)) = (positional.nth(offset), positional.next()) else {
             continue;
         };
         if x.kind() != "identifier" || y.kind() != "identifier" {
