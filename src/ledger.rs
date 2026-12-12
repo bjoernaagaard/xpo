@@ -1,6 +1,7 @@
 //! Durable SQLite + Duroxide ledger lifecycle for `xpo` analysis workflows.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
@@ -52,6 +53,8 @@ impl FromStr for RunStatus {
 pub(crate) struct OpenQuestion {
     pub(crate) id: String,
     pub(crate) prompt: String,
+    #[serde(default)]
+    pub(crate) requires_na: bool,
 }
 
 /// Output of a read-only `xpo workflow survey`.
@@ -140,20 +143,78 @@ fn now_ms() -> i64 {
     i64::try_from(millis).unwrap_or(i64::MAX)
 }
 
+#[derive(Deserialize)]
+struct PanelFacts {
+    series: Vec<SeriesFacts>,
+    #[serde(default)]
+    varying_columns: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct SeriesFacts {
+    unique_id: String,
+    #[serde(default)]
+    unsupported_periods: Vec<f64>,
+}
+
+fn apply_panel(questions: &mut Vec<OpenQuestion>, path: &Path) -> Result<()> {
+    let facts: PanelFacts = serde_json::from_slice(&std::fs::read(path)?)?;
+    if facts.series.is_empty() {
+        bail!("series facts contain no entities");
+    }
+    if !facts.varying_columns.is_empty()
+        && let Some(q) = questions.iter_mut().find(|q| q.id == "exogenous-future")
+    {
+        write!(
+            q.prompt,
+            " Check future values for varying columns {}. Supply X_df for retained MLForecast drivers or explain their exclusion.",
+            facts.varying_columns.join(", ")
+        )?;
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    for series in facts.series {
+        if series.unique_id.is_empty() || !ids.insert(series.unique_id.clone()) {
+            bail!("missing or duplicate series ID");
+        }
+        if !series.unsupported_periods.is_empty() {
+            questions.push(OpenQuestion {
+                id: format!("{}/length-and-history", series.unique_id),
+                prompt: format!(
+                    "{} lacks two cycles for periods {:?}. Answer na for these periods.",
+                    series.unique_id, series.unsupported_periods
+                ),
+                requires_na: true,
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Surveys `paths` for `workflow` using catalog questions and `ast-grep` domain checks.
-pub(crate) fn survey_workflow(workflow: WorkflowKind, paths: &[PathBuf]) -> Result<SurveyReport> {
+pub(crate) fn survey_workflow(
+    workflow: WorkflowKind,
+    paths: &[PathBuf],
+    series_facts: Option<&Path>,
+) -> Result<SurveyReport> {
     let catalog = Catalog::load()?;
     let wf = catalog.workflow(workflow);
     let (files, coverage) = parse_python_files(paths);
     let findings = scan_parsed_files(workflow, &files);
-    let open_questions = wf
+    let mut open_questions = wf
         .questions
         .iter()
         .map(|q| OpenQuestion {
             id: q.id.clone(),
             prompt: q.prompt().to_string(),
+            requires_na: false,
         })
         .collect();
+    if let Some(path) = series_facts {
+        if !matches!(workflow, WorkflowKind::TimeSeries) {
+            bail!("series facts require time-series");
+        }
+        apply_panel(&mut open_questions, path)?;
+    }
     Ok(SurveyReport {
         schema_version: 1,
         workflow,
@@ -204,8 +265,9 @@ pub(crate) async fn start_run(
     workflow: WorkflowKind,
     paths: &[PathBuf],
     db: &Path,
+    series_facts: Option<&Path>,
 ) -> Result<RunState> {
-    let survey = survey_workflow(workflow, paths)?;
+    let survey = survey_workflow(workflow, paths, series_facts)?;
     if !survey.coverage.complete() {
         bail!("incomplete Python coverage: {:?}", survey.coverage);
     }
@@ -376,7 +438,19 @@ pub(crate) fn record_answer(
 ) -> Result<RunState> {
     let trimmed = require_non_empty_reason(reason)?;
     let conn = ensure_ledger_schema(db)?;
-    let _ = load_run_with_conn(&conn, run_id, db)?;
+    let raw: String = conn.query_row(
+        "SELECT questions_json FROM xpa_runs WHERE run_id=?1",
+        [run_id],
+        |row| row.get(0),
+    )?;
+    let questions: Vec<OpenQuestion> = serde_json::from_str(&raw)?;
+    let question = questions
+        .iter()
+        .find(|q| q.id == question_id)
+        .context("unknown question ID")?;
+    if question.requires_na && !trimmed.eq_ignore_ascii_case("na") {
+        bail!("{question_id} requires na");
+    }
     let now = now_ms();
     conn.execute(
         "INSERT INTO xpa_answers (run_id, question_id, reason, answered_at_ms)
@@ -402,6 +476,11 @@ pub(crate) enum FinishMode {
 pub(crate) fn finish_run(run_id: &str, mode: FinishMode, db: &Path) -> Result<RunState> {
     let conn = ensure_ledger_schema(db)?;
     let state = load_run_with_conn(&conn, run_id, db)?;
+    if mode == FinishMode::Strict
+        && let Some(q) = state.open_questions.iter().find(|q| q.requires_na)
+    {
+        bail!("{} requires na", q.id);
+    }
     if mode == FinishMode::Strict
         && (!state.findings.is_empty() || !state.open_questions.is_empty())
     {

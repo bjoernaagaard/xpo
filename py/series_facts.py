@@ -585,6 +585,9 @@ def measure_panel(data: PanelSource) -> Fact:
         groups = profile_groups(valid, metadata)
     return {
         "series": facts,
+        "varying_columns": [
+            str(name) for name in metadata if panel.groupby("unique_id")[name].nunique().gt(1).any()
+        ],
         **groups,
         "hierarchy": hierarchy_errors(panel, config.get("hierarchy", {})),
     }

@@ -108,6 +108,9 @@ enum WorkflowAction {
     Survey {
         #[arg(value_enum)]
         workflow: CliWorkflow,
+        /// JSON output of `py/series_facts.py` for this time-series panel.
+        #[arg(long)]
+        series_facts: Option<PathBuf>,
         paths: Vec<PathBuf>,
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
@@ -116,6 +119,9 @@ enum WorkflowAction {
     Start {
         #[arg(value_enum)]
         workflow: CliWorkflow,
+        /// JSON output of `py/series_facts.py` for this time-series panel.
+        #[arg(long)]
+        series_facts: Option<PathBuf>,
         paths: Vec<PathBuf>,
         #[arg(long, default_value = ".xpo/ledger.sqlite")]
         db: PathBuf,
@@ -400,10 +406,11 @@ async fn handle_workflow(args: &WorkflowArgs) -> Result<()> {
     match &args.action {
         WorkflowAction::Survey {
             workflow,
+            series_facts,
             paths,
             format,
         } => {
-            let report = survey_workflow((*workflow).into(), paths)?;
+            let report = survey_workflow((*workflow).into(), paths, series_facts.as_deref())?;
             emit_output(&report, *format, || {
                 format!(
                     "xpo survey {} — {} files, {} findings, {} questions, coverage {:?}",
@@ -417,11 +424,12 @@ async fn handle_workflow(args: &WorkflowArgs) -> Result<()> {
         }
         WorkflowAction::Start {
             workflow,
+            series_facts,
             paths,
             db,
             format,
         } => {
-            let state = start_run((*workflow).into(), paths, db).await?;
+            let state = start_run((*workflow).into(), paths, db, series_facts.as_deref()).await?;
             emit_output(&state, *format, || {
                 format!(
                     "started {} run {} ({} findings, {} questions)",

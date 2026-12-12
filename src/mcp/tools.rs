@@ -42,6 +42,8 @@ struct WorkflowSurveyInput {
     workflow: WorkflowKind,
     /// Python files or directories inside the project root (defaults to `.`).
     #[serde(default)]
+    /// Optional project-local JSON output of `py/series_facts.py`.
+    series_facts: Option<String>,
     paths: Vec<String>,
 }
 
@@ -103,6 +105,8 @@ struct WorkflowStartInput {
     workflow: WorkflowKind,
     /// Python files or directories inside the project root (defaults to `.`).
     #[serde(default)]
+    /// Optional project-local JSON output of `py/series_facts.py`.
+    series_facts: Option<String>,
     paths: Vec<String>,
     /// SQLite ledger database path inside the project root (default `.xpo/ledger.sqlite`).
     #[serde(default)]
@@ -422,7 +426,12 @@ async fn resolve_or_return(
 
 fn run_workflow_survey(root: &ProjectRoot, input: &WorkflowSurveyInput) -> Result<SurveyReport> {
     let paths = root.resolve_all_or_root(&input.paths)?;
-    survey_workflow(input.workflow, &paths)
+    let facts = input
+        .series_facts
+        .as_deref()
+        .map(|p| root.resolve_inside(p))
+        .transpose()?;
+    survey_workflow(input.workflow, &paths, facts.as_deref())
 }
 
 fn run_workflow_catalog(input: &WorkflowCatalogInput) -> Result<WorkflowCatalogOutput> {
@@ -511,6 +520,15 @@ async fn run_workflow_start(
         Ok(p) => p,
         Err(err) => return Ok(CallToolResponse::Complete(tool_error(&err))),
     };
+    let facts = match input
+        .series_facts
+        .as_deref()
+        .map(|p| root.resolve_inside(p))
+        .transpose()
+    {
+        Ok(p) => p,
+        Err(err) => return Ok(CallToolResponse::Complete(tool_error(&err))),
+    };
     let db = match resolve_db(&root, input.db.as_deref()) {
         Ok(p) => p,
         Err(err) => return Ok(CallToolResponse::Complete(tool_error(&err))),
@@ -525,7 +543,7 @@ async fn run_workflow_start(
                     if task_ctx.is_cancel_requested() {
                         return Err(TaskExit::Cancelled);
                     }
-                    match start_run(wf, &paths, &db).await {
+                    match start_run(wf, &paths, &db, facts.as_deref()).await {
                         Ok(state) => structured_ok(&state).map_err(TaskExit::Error),
                         Err(err) => Ok(tool_error(&err)),
                     }
@@ -534,7 +552,7 @@ async fn run_workflow_start(
         );
         return Ok(CallToolResponse::Task(CreateTaskResult::new(task)));
     }
-    let out = start_run(input.workflow, &paths, &db).await;
+    let out = start_run(input.workflow, &paths, &db, facts.as_deref()).await;
     Ok(CallToolResponse::Complete(result_to_tool(out)?))
 }
 
