@@ -100,6 +100,23 @@ with tempfile.TemporaryDirectory() as tmp:
         plain.write_text("value = 1\n")
         assert audit(plain)["clean"]
 
+        assert report["next"]["tool"] == "check"
+        assert audit(plain)["next"] is None
+        assert mixed["next"]["tool"] == "audit_project"
+        runs = t/"actions.sqlite"
+        def workflow(*args):
+            return json.loads(subprocess.check_output([bin_path,"workflow",*args,"--db",str(runs),"--format","json"]))
+        def continuation():
+            return json.loads(subprocess.check_output([bin_path,"audit",str(plain),"--db",str(runs),"--format","json"]))["next"]
+        active=workflow("start","data-prep",str(plain))
+        step=continuation()
+        assert step["tool"]=="workflow_answer" and step["arguments"]["run_id"]==active["run_id"]
+        for question in active["open_questions"]:
+            workflow("answer",active["run_id"],question["id"],"verified on fixture")
+        assert continuation()["tool"]=="workflow_finish"
+        workflow("finish",active["run_id"])
+        assert continuation() is None
+
     meta = {
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientInfo": {"name": "xpo-smoke", "version": "1.0"},
@@ -211,6 +228,13 @@ with tempfile.TemporaryDirectory() as tmp:
                 break
             time.sleep(0.05)
 
+        assert tstate["status"]=="completed", tstate
+        background=tstate["result"]["structuredContent"]
+        direct=call_2026(mcp_proc, 501, "tools/call", {"name":"audit_project","arguments":{"paths":["forecast.py"],"db":"mcp.sqlite"}})["result"]["structuredContent"]
+        assert background==direct and direct["next"] and not direct["clean"]
+        if shutil.which(os.environ.get("XPD_BIN","xpd")):
+            static=call_2026(mcp_proc,502,"tools/call",{"name":"audit_project","arguments":{"paths":["bad.py"],"db":"mcp.sqlite"}})["result"]["structuredContent"]
+            assert static["xpd_check"]["findings_count"]==5 and static["next"]["tool"]=="check"
         quest_mcp = call_2026(mcp_proc, 12, "tools/call", {"name": "quest_plan", "arguments": {"goal": "forecast demand and review chart", "paths": ["forecast.py"]}})
         q_steps = quest_mcp["result"]["structuredContent"]["steps"]
         assert any(s["mcp_server"] == "xpd" and s["mcp_tool"] == "audit" for s in q_steps), q_steps
