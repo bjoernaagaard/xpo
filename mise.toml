@@ -47,6 +47,24 @@ with tempfile.TemporaryDirectory() as tmp:
     sample = t / "forecast.py"
     sample.write_text("df['lag'] = df['y'].shift(-1)\n")
 
+    facts = t/"series.json"
+    facts.write_text(json.dumps({"series":[{"unique_id":"wd_b","unsupported_periods":[365.0]}],"varying_columns":["weather"]}))
+    panel=t/"panel.py"
+    panel.write_text("model.fit(train, static_features=[])\nmodel.predict(h=7)\n")
+    evidence_db=t/"evidence.sqlite"
+    def evidence(*args):
+        return subprocess.run([bin_path,"workflow",*args,"--db",str(evidence_db),"--format","json"],text=True,capture_output=True)
+    run=evidence("start","time-series",str(panel),"--series-facts",str(facts))
+    assert run.returncode==0, run.stderr
+    state=json.loads(run.stdout)
+    assert any("weather" in q["prompt"] for q in state["open_questions"])
+    qid="wd_b/length-and-history"
+    assert any(q["id"]==qid and q["requires_na"] for q in state["open_questions"])
+    for value in ("pass","accepted"):
+        refused=evidence("answer",state["run_id"],qid,value)
+        assert refused.returncode and "requires na" in refused.stderr
+    assert "requires na" in evidence("finish",state["run_id"]).stderr
+    assert evidence("answer",state["run_id"],qid,"na").returncode==0
     prov = json.loads(subprocess.check_output([bin_path, "provider", "check", "--db", str(db), "--format", "json"], text=True))
     assert prov["ok"] is True
 
@@ -196,6 +214,8 @@ with tempfile.TemporaryDirectory() as tmp:
         surv_mcp = call_2026(mcp_proc, 3, "tools/call", {"name": "workflow_survey", "arguments": {"workflow": "time-series", "paths": ["forecast.py"]}})
         assert any(f["kind"] == "future-shift-leakage" for f in surv_mcp["result"]["structuredContent"]["findings"])
 
+        measured=call_2026(mcp_proc, 77, "tools/call", {"name":"workflow_survey","arguments":{"workflow":"time-series","paths":["panel.py"],"series_facts":"series.json"}})
+        assert any(q["id"]==qid and q["requires_na"] for q in measured["result"]["structuredContent"]["open_questions"])
         escape_mcp = call_2026(mcp_proc, 4, "tools/call", {"name": "workflow_survey", "arguments": {"workflow": "time-series", "paths": ["../escape.py"]}})
         assert escape_mcp["result"]["isError"] is True, escape_mcp
 
