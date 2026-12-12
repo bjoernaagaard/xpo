@@ -80,8 +80,26 @@ with tempfile.TemporaryDirectory() as tmp:
     assert finished["status"] == "finished"
 
     import os, shlex, shutil
-    def audit(path, scanner=None):
-        env = os.environ.copy()
+    def launch_env(name, exclude, shims):
+        shim_dir = t / name
+        shim_dir.mkdir()
+        for shim, target in shims.items():
+            (shim_dir / shim).symlink_to(target)
+        kept = [d for d in os.environ.get("PATH", "").split(os.pathsep) if d and not any(shutil.which(x, path=d) for x in exclude)]
+        env = {k: v for k, v in os.environ.items() if k != "XPD_BIN"}
+        env["PATH"] = os.pathsep.join([str(shim_dir), *kept])
+        return env
+    uvx = shutil.which("uvx")
+    assert uvx, "xpo-smoke: the companion xpd launch needs uvx on PATH"
+    uvx_only = launch_env("uvx-only", ["xpd", "uvx"], {"uvx": uvx})
+    assert shutil.which("xpd", path=uvx_only["PATH"]) is None and shutil.which("uvx", path=uvx_only["PATH"])
+    clean_scanner = t / "clean-xpd"
+    clean_scanner.write_text("#!/bin/sh\nprintf '{\"issues\":[]}\\n'\n")
+    clean_scanner.chmod(0o755)
+    stale_only = launch_env("stale-only", ["xpd", "uvx"], {"xpd": clean_scanner})
+    assert shutil.which("uvx", path=stale_only["PATH"]) is None and shutil.which("xpd", path=stale_only["PATH"])
+    def audit(path, scanner=None, env=uvx_only):
+        env = dict(env)
         if scanner:
             env["XPD_BIN"] = scanner
         return json.loads(subprocess.check_output([bin_path,"audit",str(path),"--db",str(t/"absent.sqlite"),"--format","json"],env=env))
@@ -104,42 +122,52 @@ with tempfile.TemporaryDirectory() as tmp:
     split_case.write_text("def group(X,y):\n    train_test_split(X,y,random_state=1)\n    cross_val_score(m,X,y,cv=GroupKFold(3))\n    cross_val_score(m,Z,y,cv=GroupKFold(3))\ndef time(X,y):\n    cv=TimeSeriesSplit()\n    train_test_split(X,y,random_state=1)\n    cross_val_score(m,X,y,cv=cv)\n    cv.split(X,y)\ndef other(X,y):\n    train_test_split(X,y,shuffle=False)\n    cross_val_score(m,X,y,cv=TimeSeriesSplit())\n")
     mismatches = [f["location"].split(":")[-1] for w in audit(split_case)["workflows"] for f in w["findings"] if f["kind"]=="split-mismatch"]
     assert mismatches == ["3","8","9"], mismatches
-    for scanner in [str(t/"absent"),"echo","true"]:
+    for scanner in [str(t/"absent"),"echo","true",shutil.which("echo"),shutil.which("true")]:
         failed = audit(source,scanner)
         assert not failed["xpd_check"]["ok"] and failed["xpd_check"]["error"] and not failed["clean"]
+    stale = audit(source, env=stale_only)
+    assert not stale["xpd_check"]["ok"] and "uvx" in stale["xpd_check"]["error"] and not stale["clean"], stale
+    assert stale["coverage"]["processed"] == 1 and any(w["findings"] for w in stale["workflows"]), stale
+    assert not audit(source, "xpd", stale_only)["xpd_check"]["ok"]
+    chosen = audit(source, str(clean_scanner), stale_only)["xpd_check"]
+    assert chosen["ok"] and chosen["binary"] == str(clean_scanner) and chosen["binary_args"] == [], chosen
     for paths in [[], ["a plot.ts","b.ts"], ["a plot.ts","b.ts","b.ts"]]:
         plan = json.loads(subprocess.check_output([bin_path,"quest","review chart","--format","json",*[a for path in paths for a in ("--paths",path)]]))
         assert [s["mcp_tool"] for s in plan["steps"]] == ["look_inspect"]*len(set(paths)), plan
-        assert [shlex.split(s["command"])[2] for s in plan["steps"]] == list(dict.fromkeys(paths))
+        assert all(shlex.split(s["command"])[:3] == ["uvx","xpv@latest","look"] for s in plan["steps"]), plan
+        assert [shlex.split(s["command"])[3] for s in plan["steps"]] == list(dict.fromkeys(paths))
         assert [s["mcp_arguments"]["target"] for s in plan["steps"]] == list(dict.fromkeys(paths))
     steps=json.loads(subprocess.check_output([bin_path,"quest","review chart","--paths","a plot.ts","--format","json"]))["steps"]
     assert steps[0]["mcp_arguments"]["static_only"] and "--static-only" in shlex.split(steps[0]["command"])
-    if shutil.which(os.environ.get("XPD_BIN","xpd")):
-        bad = t / "bad.py"
-        bad.write_text("import pandas as pd\ndf = pd.DataFrame({'a':[1,2],'k':[1,2]})\nother = df.copy()\nfor i,row in df.iterrows():\n    df['a'][i] = row['a'] * 2\ndf.dropna(inplace=True)\nm = pd.merge(df, other, on='k')\nout = pd.DataFrame()\nfor f in ['x.csv']:\n    out = pd.concat([out,pd.read_csv(f)])\n")
-        report = audit(bad)
-        assert report["xpd_check"]["ok"] and report["xpd_check"]["findings_count"] == 5, report
-        assert not report["clean"] and len(report["xpd_check"]["issues"])==5
-        plain = t / "plain.py"
-        plain.write_text("value = 1\n")
-        assert audit(plain)["clean"]
+    routed=json.loads(subprocess.check_output([bin_path,"quest","forecast demand and review chart","--paths","chart.py","--format","json"]))["steps"]
+    assert {s["tool"] for s in routed} == {"xpd","xpo","xpv"}, routed
+    assert all(shlex.split(s["command"])[:2] == ["uvx", s["tool"] + "@latest"] for s in routed), routed
+    bad = t / "bad.py"
+    bad.write_text("import pandas as pd\ndf = pd.DataFrame({'a':[1,2],'k':[1,2]})\nother = df.copy()\nfor i,row in df.iterrows():\n    df['a'][i] = row['a'] * 2\ndf.dropna(inplace=True)\nm = pd.merge(df, other, on='k')\nout = pd.DataFrame()\nfor f in ['x.csv']:\n    out = pd.concat([out,pd.read_csv(f)])\n")
+    report = audit(bad)
+    assert report["xpd_check"]["ok"] and report["xpd_check"]["findings_count"] == 5, report
+    assert report["xpd_check"]["binary"] == "uvx" and report["xpd_check"]["binary_args"] == ["xpd@latest"], report
+    assert not report["clean"] and len(report["xpd_check"]["issues"])==5
+    plain = t / "plain.py"
+    plain.write_text("value = 1\n")
+    assert audit(plain)["clean"]
 
-        assert report["next"]["tool"] == "check"
-        assert audit(plain)["next"] is None
-        assert mixed["next"]["tool"] == "audit_project"
-        runs = t/"actions.sqlite"
-        def workflow(*args):
-            return json.loads(subprocess.check_output([bin_path,"workflow",*args,"--db",str(runs),"--format","json"]))
-        def continuation():
-            return json.loads(subprocess.check_output([bin_path,"audit",str(plain),"--db",str(runs),"--format","json"]))["next"]
-        active=workflow("start","data-prep",str(plain))
-        step=continuation()
-        assert step["tool"]=="workflow_answer" and step["arguments"]["run_id"]==active["run_id"]
-        for question in active["open_questions"]:
-            workflow("answer",active["run_id"],question["id"],"verified on fixture")
-        assert continuation()["tool"]=="workflow_finish"
-        workflow("finish",active["run_id"])
-        assert continuation() is None
+    assert report["next"]["tool"] == "check"
+    assert audit(plain)["next"] is None
+    assert mixed["next"]["tool"] == "audit_project"
+    runs = t/"actions.sqlite"
+    def workflow(*args):
+        return json.loads(subprocess.check_output([bin_path,"workflow",*args,"--db",str(runs),"--format","json"]))
+    def continuation():
+        return json.loads(subprocess.check_output([bin_path,"audit",str(plain),"--db",str(runs),"--format","json"],env=uvx_only))["next"]
+    active=workflow("start","data-prep",str(plain))
+    step=continuation()
+    assert step["tool"]=="workflow_answer" and step["arguments"]["run_id"]==active["run_id"]
+    for question in active["open_questions"]:
+        workflow("answer",active["run_id"],question["id"],"verified on fixture")
+    assert continuation()["tool"]=="workflow_finish"
+    workflow("finish",active["run_id"])
+    assert continuation() is None
 
     meta = {
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
@@ -167,6 +195,7 @@ with tempfile.TemporaryDirectory() as tmp:
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        env=uvx_only,
     )
     try:
         disc = call_2026(mcp_proc, 1, "server/discover")
@@ -246,8 +275,11 @@ with tempfile.TemporaryDirectory() as tmp:
         assert bg_start["result"]["resultType"] == "task", bg_start
         task_id = bg_start["result"].get("taskId") or bg_start["result"]["task"]["taskId"]
         import time
-        for poll in range(50):
-            tresp = call_2026(mcp_proc, 100 + poll, "tasks/get", {"taskId": task_id})["result"]
+        deadline = time.monotonic() + 60
+        poll = 0
+        while time.monotonic() < deadline:
+            poll += 1
+            tresp = call_2026(mcp_proc, 100000 + poll, "tasks/get", {"taskId": task_id})["result"]
             tstate = tresp.get("task", tresp)
             if tstate["status"] in ("completed", "failed", "cancelled"):
                 assert tstate["status"] == "completed", tstate
@@ -258,9 +290,9 @@ with tempfile.TemporaryDirectory() as tmp:
         background=tstate["result"]["structuredContent"]
         direct=call_2026(mcp_proc, 501, "tools/call", {"name":"audit_project","arguments":{"paths":["forecast.py"],"db":"mcp.sqlite"}})["result"]["structuredContent"]
         assert background==direct and direct["next"] and not direct["clean"]
-        if shutil.which(os.environ.get("XPD_BIN","xpd")):
-            static=call_2026(mcp_proc,502,"tools/call",{"name":"audit_project","arguments":{"paths":["bad.py"],"db":"mcp.sqlite"}})["result"]["structuredContent"]
-            assert static["xpd_check"]["findings_count"]==5 and static["next"]["tool"]=="check"
+        static=call_2026(mcp_proc,502,"tools/call",{"name":"audit_project","arguments":{"paths":["bad.py"],"db":"mcp.sqlite"}})["result"]["structuredContent"]
+        assert static["xpd_check"]["ok"] and static["xpd_check"]["findings_count"]==5 and static["next"]["tool"]=="check", static
+        assert static["xpd_check"]["binary"]=="uvx" and static["xpd_check"]["binary_args"]==["xpd@latest"], static
         quest_mcp = call_2026(mcp_proc, 12, "tools/call", {"name": "quest_plan", "arguments": {"goal": "forecast demand and review chart", "paths": ["forecast.py"]}})
         q_steps = quest_mcp["result"]["structuredContent"]["steps"]
         assert any(s["mcp_server"] == "xpd" and s["mcp_tool"] == "audit" for s in q_steps), q_steps

@@ -33,13 +33,8 @@ jobs:
           mise install --yes
           mise bin-paths >> "$GITHUB_PATH"
           mise env --dotenv >> "$GITHUB_ENV"
-      - name: Provision the real xpd scanner for CLI and MCP audits
-        run: |
-          scanner="$(mktemp -d)"
-          uv venv "$scanner/venv"
-          uv pip install --python "$scanner/venv/bin/python" xpd==10.3.1
-          "$scanner/venv/bin/xpd" --version
-          echo "XPD_BIN=$scanner/venv/bin/xpd" >> "$GITHUB_ENV"
+      - name: Resolve the published xpd scanner that audits launch
+        run: uvx xpd@latest --version
       - name: Run lefthook CI suite
         run: lefthook run ci --all-files --force --no-auto-install
       - name: Build and smoke-test release binary
