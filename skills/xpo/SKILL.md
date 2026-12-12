@@ -20,15 +20,15 @@ Only start or update a ledger when requested. Check the existing database and ru
 
 | Goal | Command |
 | --- | --- |
-| Plan a cross-tool quest | `xpo quest "<goal>" --paths "<path>" --format json` |
-| Run unified project audit | `xpo audit <paths> --format json` |
-| Read-only domain survey | `xpo workflow survey <workflow> <paths> --format json` |
-| Start durable workflow ledger | `xpo workflow start <workflow> <paths> --format json` |
-| Check run state | `xpo workflow status <run> --format json` |
-| Record evidence-backed answer | `xpo workflow answer <run> <qid> "<proof>" --format json` |
-| Close workflow run | `xpo workflow finish <run> --format json` |
-| Inspect embedded catalogs | `xpo catalog [workflow] --format json` |
-| Start MCP 2026-07-28 server | `xpo mcp --root .` (or `--transport http`) |
+| Plan a cross-tool quest | `uvx xpo@latest quest "<goal>" --paths "<path>" --format json` |
+| Run unified project audit | `uvx xpo@latest audit <paths> --format json` |
+| Read-only domain survey | `uvx xpo@latest workflow survey <workflow> <paths> --format json` |
+| Start durable workflow ledger | `uvx xpo@latest workflow start <workflow> <paths> --format json` |
+| Check run state | `uvx xpo@latest workflow status <run> --format json` |
+| Record evidence-backed answer | `uvx xpo@latest workflow answer <run> <qid> "<proof>" --format json` |
+| Close workflow run | `uvx xpo@latest workflow finish <run> --format json` |
+| Inspect embedded catalogs | `uvx xpo@latest catalog [workflow] --format json` |
+| Start MCP 2026-07-28 server | `uvx xpo@latest mcp --root .` (or `--transport http`) |
 
 ## MCP Surfaces
 

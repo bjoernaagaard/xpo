@@ -1,5 +1,7 @@
+import assert from 'node:assert/strict';
+import { packageVersion } from './check-version.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,19 +48,16 @@ const WORKFLOW_PLAYBOOKS = {
 };
 
 function resolveBinary() {
-  if (process.env.XPO_BIN && existsSync(process.env.XPO_BIN)) {
-    return process.env.XPO_BIN;
+  const messages = execFileSync('cargo', [
+    'build', '--locked', '--quiet', '--bin', 'xpo', '--message-format=json-render-diagnostics',
+  ], { cwd: repoDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 64 * 1024 * 1024 });
+  for (const line of messages.trim().split('\n')) {
+    const artifact = JSON.parse(line);
+    if (artifact.reason === 'compiler-artifact' && artifact.target.name === 'xpo' && artifact.executable) {
+      return artifact.executable;
+    }
   }
-  const targetDir = process.env.CARGO_TARGET_DIR ?? join(repoDir, 'target');
-  for (const profile of ['release', 'debug']) {
-    const candidate = join(targetDir, profile, 'xpo');
-    if (existsSync(candidate)) return candidate;
-  }
-  execFileSync('cargo', ['build', '--release', '--quiet', '--bin', 'xpo'], {
-    cwd: repoDir,
-    stdio: 'inherit',
-  });
-  return join(targetDir, 'release', 'xpo');
+  throw new Error('Cargo reported no xpo executable');
 }
 
 function runXpo(bin, args) {
@@ -143,6 +142,7 @@ function introspectMcp(bin, playbookSlugs) {
     for (const [slug, id] of pbIdMap) {
       playbookBodies[slug] = byId.get(id)?.contents?.[0]?.text ?? '';
     }
+    assert.equal(byId.get(1)?._meta?.['io.modelcontextprotocol/serverInfo']?.version, version, 'MCP server version');
     return {
       discover: byId.get(1),
       tools: byId.get(2)?.tools ?? [],
@@ -203,8 +203,8 @@ ${rows.join('\n')}
 **Python facts extractor:** \`${w.facts_script ?? 'none'}\`
 
 \`\`\`sh
-xpo workflow survey ${w.slug} src/ --format json
-xpo workflow start ${w.slug} src/ --format json
+uvx xpo@latest workflow survey ${w.slug} src/ --format json
+uvx xpo@latest workflow start ${w.slug} src/ --format json
 \`\`\`
 
 ## Automated Python AST checks (${astRows.length})
@@ -274,6 +274,7 @@ ${body}
 
 function generateCommands(bin) {
   const manifest = JSON.parse(runXpo(bin, ['commands', '--format', 'json']));
+  assert.equal(manifest.version, version, 'commands version');
   const commands = manifest.commands ?? [];
   const rows = commands.map(
     (c) => `| [\`xpo ${c.name}\`](/reference/commands/${c.name}/) | ${escCell(c.summary)} | \`${escCell(c.example)}\` |`,
@@ -295,10 +296,10 @@ ${rows.join('\n')}
 
 | Variable | Purpose |
 | --- | --- |
-| \`XPD_BIN\` | Override path to \`xpd\` binary invoked by \`xpo audit\` |
+| \`XPD_BIN\` | Absolute path to a checkout build for testing. By default, audits run \`uvx xpd@latest check\`. |
 | \`XPO_MCP_ROOT\` | Default sandbox root for \`xpo mcp\` when \`--root\` is omitted |
 | \`XPO_MCP_USE_CLIENT_ROOTS\` | Set to \`1\` on stdio MCP to query client roots via MRTR or \`roots/list\` |
-| \`XPO_MCP_AUTH_TOKEN\` | Required Bearer token for \`xpo mcp --transport http\` on non-loopback hosts |
+| \`XPO_MCP_AUTH_TOKEN\` | Required Bearer token for \`uvx xpo@latest mcp --transport http\` on non-loopback hosts |
 `,
   );
 
@@ -447,6 +448,10 @@ ${tplRows.join('\n')}
 }
 
 const bin = resolveBinary();
+const version = packageVersion();
+const cli = runXpo(bin, ['--version']).trim();
+console.log(bin, cli, execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repoDir, encoding: 'utf8' }).trim());
+assert.equal(cli.split(/\s+/)[1], version, 'CLI version');
 rmSync(refDir, { recursive: true, force: true });
 mkdirSync(refDir, { recursive: true });
 

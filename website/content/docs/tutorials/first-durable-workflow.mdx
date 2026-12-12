@@ -8,7 +8,7 @@ This tutorial runs one complete `time-series` workflow on a forecasting script.
 ## 1. Run a read-only survey
 
 ```sh
-xpo workflow survey time-series forecast.py --format json
+uvx xpo@latest workflow survey time-series forecast.py --format json
 ```
 
 Survey parses Python files with `ast-grep` and reports blocking and warning findings (such as `future-shift-leakage` on `.shift(-1)`) without creating `.xpo/ledger.sqlite`.
@@ -16,7 +16,7 @@ Survey parses Python files with `ast-grep` and reports blocking and warning find
 ## 2. Start a durable run
 
 ```sh
-xpo workflow start time-series forecast.py --format json
+uvx xpo@latest workflow start time-series forecast.py --format json
 ```
 
 `xpo` initializes `.xpo/ledger.sqlite` (applying 13 Duroxide 0.2.1 migrations plus `xpa_runs` and `xpa_answers`), starts a `"xpo::ledger"` orchestration, and returns a `run_id` (`time-series::<uuid>`) with open findings and 12 domain checklist questions.
@@ -26,7 +26,7 @@ xpo workflow start time-series forecast.py --format json
 Fix every blocking AST finding in `forecast.py`, then answer each checklist question with concrete proof:
 
 ```sh
-xpo workflow answer <run-id> <question-id> "Verified expanding-window CV split on UTC timestamps" --format json
+uvx xpo@latest workflow answer <run-id> <question-id> "Verified expanding-window CV split on UTC timestamps" --format json
 ```
 
 Note that `<REASON>` is a positional argument (not a flag). Over MCP `2026-07-28`, calling `workflow_answer` without `reason` triggers SEP-2322 MRTR elicitation (`input_required`).
@@ -34,7 +34,7 @@ Note that `<REASON>` is a positional argument (not a flag). Over MCP `2026-07-28
 ## 4. Close the run
 
 ```sh
-xpo workflow finish <run-id> --format json
+uvx xpo@latest workflow finish <run-id> --format json
 ```
 
 In strict mode, `finish` refuses to close while blocking findings or unanswered questions remain (pass `--force` only when explicitly abandoning or overriding a run).

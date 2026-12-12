@@ -7,7 +7,7 @@
       "args": [
         "--python",
         ">=3.13",
-        "xpo@0.5.0",
+        "xpo@latest",
         "mcp"
       ]
     }

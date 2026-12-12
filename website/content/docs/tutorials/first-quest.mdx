@@ -8,16 +8,16 @@ description: Use xpo quest to turn an open analytics goal into an ordered plan a
 ## 1. Generate a quest plan
 
 ```sh
-xpo quest "forecast weekly demand, check leakage, and verify chart" --paths src/ --format json
+uvx xpo@latest quest "forecast weekly demand, check leakage, and verify chart" --paths src/ --format json
 ```
 
 ## 2. Read the ordered steps
 
 `plan_quest` always produces a structured sequence:
-1. **Static hygiene**: `xpd check src/ --strict-clean --format json`
-2. **Matching domain workflows**: `xpo workflow start time-series src/ --format json` (matches 0 to 6 domain workflows by goal keywords, defaulting to `data-prep` if none match)
-3. **Visual presentation check** (when the goal mentions charts, tables, dashboards, plots, or visuals): `xpv look src/ --format json`
-4. **Final audit rollup**: `xpo audit src/ --format json`
+1. **Static hygiene**: `uvx xpd@latest check src/ --strict-clean --format json`
+2. **Matching domain workflows**: `uvx xpo@latest workflow start time-series src/ --format json` (matches 0 to 6 domain workflows by goal keywords, defaulting to `data-prep` if none match)
+3. **Visual presentation check** (when the goal mentions charts, tables, dashboards, plots, or visuals): `uvx xpv@latest look src/ --format json`
+4. **Final audit rollup**: `uvx xpo@latest audit src/ --format json`
 
 ## 3. Execute or hand off to an agent
 

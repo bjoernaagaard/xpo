@@ -5,10 +5,10 @@ description: Verify the bundled Duroxide 0.2.1 SQLite provider, inspect open run
 
 ## Verify provider health and migrations
 
-Run `xpo provider check` to initialize or verify `.xpo/ledger.sqlite` and all 13 bundled Duroxide 0.2.1 SQL migrations:
+Run `uvx xpo@latest provider check` to initialize or verify `.xpo/ledger.sqlite` and all 13 bundled Duroxide 0.2.1 SQL migrations:
 
 ```sh
-xpo provider check --db .xpo/ledger.sqlite --format json
+uvx xpo@latest provider check --db .xpo/ledger.sqlite --format json
 ```
 
 ## Inspect stored tables
@@ -21,10 +21,10 @@ xpo provider check --db .xpo/ledger.sqlite --format json
 
 ```sh
 # Check status of a specific run
-xpo workflow status <run-id> --db .xpo/ledger.sqlite --format json
+uvx xpo@latest workflow status <run-id> --db .xpo/ledger.sqlite --format json
 
 # Force-close an abandoned run
-xpo workflow finish <run-id> --force --db .xpo/ledger.sqlite --format json
+uvx xpo@latest workflow finish <run-id> --force --db .xpo/ledger.sqlite --format json
 ```
 
-To reset a disposable local ledger completely, remove `.xpo/ledger.sqlite` (and any `-wal`/`-shm` sidecars) and re-run `xpo provider check`.
+To reset a disposable local ledger completely, remove `.xpo/ledger.sqlite` (and any `-wal`/`-shm` sidecars) and re-run `uvx xpo@latest provider check`.

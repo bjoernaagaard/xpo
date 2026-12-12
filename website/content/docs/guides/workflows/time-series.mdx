@@ -8,8 +8,8 @@ Guard forecasting pipelines against future-shift leakage, random splits, and cen
 ## Run survey and durable workflow
 
 ```sh
-xpo workflow survey time-series src/ --format json
-xpo workflow start time-series src/ --format json
+uvx xpo@latest workflow survey time-series src/ --format json
+uvx xpo@latest workflow start time-series src/ --format json
 ```
 
 ## Built-in AST checks

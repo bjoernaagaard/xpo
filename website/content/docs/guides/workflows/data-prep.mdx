@@ -8,8 +8,8 @@ Audit cleaning, joins, deduplication, schema validation, and imputation pipeline
 ## Run survey and durable workflow
 
 ```sh
-xpo workflow survey data-prep src/ --format json
-xpo workflow start data-prep src/ --format json
+uvx xpo@latest workflow survey data-prep src/ --format json
+uvx xpo@latest workflow start data-prep src/ --format json
 ```
 
 ## Built-in AST checks

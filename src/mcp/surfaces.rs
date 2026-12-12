@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::str::FromStr as _;
 
-use rmcp::ErrorData as McpError;
+use rmcp::ErrorData;
 use rmcp::model::{
     Annotations, CacheScope, CompleteRequestParams, CompleteResult, CompletionInfo,
     GetPromptRequestParams, GetPromptResult, ListPromptsResult, ListResourceTemplatesResult,
@@ -103,7 +103,7 @@ pub(crate) fn list_resource_templates() -> ListResourceTemplatesResult {
 pub(crate) fn read_resource(
     uri: &str,
     policy: &ProjectPolicy,
-) -> Result<ReadResourceResult, McpError> {
+) -> Result<ReadResourceResult, ErrorData> {
     match uri {
         VERSION_URI => Ok(text_resource(
             uri,
@@ -137,7 +137,7 @@ pub(crate) fn read_resource(
         RUNS_URI => {
             let db = default_db_path(policy)?;
             let runs = list_runs(&db, None)
-                .map_err(|err| McpError::internal_error(err.to_string(), None))?;
+                .map_err(|err| ErrorData::internal_error(err.to_string(), None))?;
             Ok(text_resource(
                 uri,
                 "application/json",
@@ -153,10 +153,10 @@ pub(crate) fn read_resource(
 fn read_templated_resource(
     uri: &str,
     policy: &ProjectPolicy,
-) -> Result<ReadResourceResult, McpError> {
+) -> Result<ReadResourceResult, ErrorData> {
     if let Some(slug) = uri.strip_prefix("xpo://workflows/") {
         let wf = WorkflowKind::from_str(slug)
-            .map_err(|err| McpError::resource_not_found(err.to_string(), None))?;
+            .map_err(|err| ErrorData::resource_not_found(err.to_string(), None))?;
         let catalog = load_catalog()?;
         return Ok(text_resource(
             uri,
@@ -169,7 +169,7 @@ fn read_templated_resource(
     if let Some(slug) = uri.strip_prefix("xpo://playbooks/") {
         let catalog = load_catalog()?;
         let pb = catalog.playbook(slug).ok_or_else(|| {
-            McpError::resource_not_found(format!("xpo-mcp: unknown playbook '{slug}'"), None)
+            ErrorData::resource_not_found(format!("xpo-mcp: unknown playbook '{slug}'"), None)
         })?;
         return Ok(text_resource(
             uri,
@@ -182,7 +182,7 @@ fn read_templated_resource(
     if let Some(run_id) = uri.strip_prefix("xpo://runs/") {
         let db = default_db_path(policy)?;
         let run = load_run(run_id, &db)
-            .map_err(|err| McpError::resource_not_found(err.to_string(), None))?;
+            .map_err(|err| ErrorData::resource_not_found(err.to_string(), None))?;
         return Ok(text_resource(
             uri,
             "application/json",
@@ -191,7 +191,7 @@ fn read_templated_resource(
             CacheScope::Private,
         ));
     }
-    Err(McpError::resource_not_found(
+    Err(ErrorData::resource_not_found(
         format!("xpo-mcp: unknown resource URI '{uri}'"),
         None,
     ))
@@ -260,7 +260,7 @@ pub(crate) fn list_prompts() -> ListPromptsResult {
 }
 
 /// Renders one requested prompt with argument validation.
-pub(crate) fn get_prompt(request: &GetPromptRequestParams) -> Result<GetPromptResult, McpError> {
+pub(crate) fn get_prompt(request: &GetPromptRequestParams) -> Result<GetPromptResult, ErrorData> {
     let arg = |key: &str| -> Option<&str> {
         request
             .arguments
@@ -273,13 +273,14 @@ pub(crate) fn get_prompt(request: &GetPromptRequestParams) -> Result<GetPromptRe
             let goal = arg("goal")
                 .filter(|s| !s.trim().is_empty())
                 .ok_or_else(|| {
-                    McpError::invalid_params("start_quest requires non-empty `goal`", None)
+                    ErrorData::invalid_params("start_quest requires non-empty `goal`", None)
                 })?;
             let paths = arg("paths").filter(|s| !s.trim().is_empty()).unwrap_or(".");
             let text = format!(
                 "Plan and execute the analysis quest: {goal}\n\n\
                  1. Call `quest_plan` with goal=\"{goal}\" and paths=[\"{paths}\"].\n\
-                 2. Run `xpd check` / `xpd` fixes on static Python issues first.\n\
+                 2. Fix static Python issues first with the `xpd` server's `check` and `fix` tools \
+                    (shell: `uvx xpd@latest check <paths>`).\n\
                  3. Start every matched domain workflow with `workflow_start`, fix blocking findings, \
                     record evidence-backed answers via `workflow_answer`, and close with `workflow_finish`.\n\
                  4. If charts or tables are produced, inspect them with `xpv` (`look_inspect`).\n\
@@ -292,10 +293,10 @@ pub(crate) fn get_prompt(request: &GetPromptRequestParams) -> Result<GetPromptRe
         }
         "run_workflow" => {
             let slug = arg("workflow").ok_or_else(|| {
-                McpError::invalid_params("run_workflow requires `workflow`", None)
+                ErrorData::invalid_params("run_workflow requires `workflow`", None)
             })?;
             let wf = WorkflowKind::from_str(slug)
-                .map_err(|err| McpError::invalid_params(err.to_string(), None))?;
+                .map_err(|err| ErrorData::invalid_params(err.to_string(), None))?;
             let paths = arg("paths").filter(|s| !s.trim().is_empty()).unwrap_or(".");
             let text = format!(
                 "Run the durable `{slug}` workflow ({summary}) on `{paths}`.\n\n\
@@ -329,11 +330,11 @@ pub(crate) fn get_prompt(request: &GetPromptRequestParams) -> Result<GetPromptRe
         }
         "playbook_guide" => {
             let slug = arg("playbook").ok_or_else(|| {
-                McpError::invalid_params("playbook_guide requires `playbook`", None)
+                ErrorData::invalid_params("playbook_guide requires `playbook`", None)
             })?;
             let catalog = load_catalog()?;
             let pb = catalog.playbook(slug).ok_or_else(|| {
-                McpError::invalid_params(format!("xpo-mcp: unknown playbook '{slug}'"), None)
+                ErrorData::invalid_params(format!("xpo-mcp: unknown playbook '{slug}'"), None)
             })?;
             let text = format!(
                 "Follow the `{}` playbook (`xpo://playbooks/{slug}`) and verify each stage with \
@@ -345,7 +346,7 @@ pub(crate) fn get_prompt(request: &GetPromptRequestParams) -> Result<GetPromptRe
                     .with_description(pb.summary.clone()),
             )
         }
-        other => Err(McpError::invalid_params(
+        other => Err(ErrorData::invalid_params(
             format!("xpo-mcp: unknown prompt '{other}'"),
             None,
         )),
@@ -356,7 +357,7 @@ pub(crate) fn get_prompt(request: &GetPromptRequestParams) -> Result<GetPromptRe
 pub(crate) fn complete(
     request: &CompleteRequestParams,
     policy: &ProjectPolicy,
-) -> Result<CompleteResult, McpError> {
+) -> Result<CompleteResult, ErrorData> {
     let catalog = load_catalog()?;
     let prefix = request.argument.value.as_str();
     let candidates: Vec<String> = match (&request.r#ref, request.argument.name.as_str()) {
@@ -400,18 +401,18 @@ pub(crate) fn complete(
         .filter(|item| item.starts_with(prefix))
         .collect();
     let info = CompletionInfo::with_all_values(filtered)
-        .map_err(|err| McpError::internal_error(err, None))?;
+        .map_err(|err| ErrorData::internal_error(err, None))?;
     Ok(CompleteResult::new(info))
 }
 
-fn load_catalog() -> Result<&'static Catalog, McpError> {
-    Catalog::load().map_err(|err| McpError::internal_error(err.to_string(), None))
+fn load_catalog() -> Result<&'static Catalog, ErrorData> {
+    Catalog::load().map_err(|err| ErrorData::internal_error(err.to_string(), None))
 }
 
-fn default_db_path(policy: &ProjectPolicy) -> Result<std::path::PathBuf, McpError> {
+fn default_db_path(policy: &ProjectPolicy) -> Result<std::path::PathBuf, ErrorData> {
     if let Some(root) = policy.fixed() {
         root.resolve_inside(".xpo/ledger.sqlite")
-            .map_err(|err| McpError::internal_error(err.to_string(), None))
+            .map_err(|err| ErrorData::internal_error(err.to_string(), None))
     } else {
         Ok(Path::new(".xpo/ledger.sqlite").to_path_buf())
     }
@@ -431,7 +432,7 @@ fn text_resource(
     .with_cache_scope(cache_scope)
 }
 
-fn to_json<T: serde::Serialize + ?Sized>(value: &T) -> Result<String, McpError> {
+fn to_json<T: serde::Serialize + ?Sized>(value: &T) -> Result<String, ErrorData> {
     serde_json::to_string_pretty(value)
-        .map_err(|err| McpError::internal_error(err.to_string(), None))
+        .map_err(|err| ErrorData::internal_error(err.to_string(), None))
 }

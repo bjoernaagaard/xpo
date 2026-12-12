@@ -8,8 +8,8 @@ Verify leakage-safe scalers, encoders, target transforms, and feature modules in
 ## Run survey and durable workflow
 
 ```sh
-xpo workflow survey feature-engineering src/ --format json
-xpo workflow start feature-engineering src/ --format json
+uvx xpo@latest workflow survey feature-engineering src/ --format json
+uvx xpo@latest workflow start feature-engineering src/ --format json
 ```
 
 ## Built-in AST checks

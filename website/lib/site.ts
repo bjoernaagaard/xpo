@@ -1,7 +1,7 @@
 export const site = {
   id: 'xpo' as const,
   name: 'xpo',
-  version: '0.2.0',
+  version: process.env.NEXT_PUBLIC_DOCS_VERSION,
   domain: 'xpo.dynd.ai',
   origin: (process.env.XPO_DOCS_URL ?? 'https://xpo.dynd.ai').replace(/\/$/, ''),
   tagline: 'Durable Duroxide analysis workflows, cross-tool audits, and quests for Python data science.',

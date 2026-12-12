@@ -8,8 +8,8 @@ Audit DSPy 3.5 signatures, held-out evaluation splits, teleprompter hygiene, and
 ## Run survey and durable workflow
 
 ```sh
-xpo workflow survey dspy src/ --format json
-xpo workflow start dspy src/ --format json
+uvx xpo@latest workflow survey dspy src/ --format json
+uvx xpo@latest workflow start dspy src/ --format json
 ```
 
 ## Built-in AST checks

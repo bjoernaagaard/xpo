@@ -7,7 +7,7 @@ description: Export xpo workflows and playbooks as a schema_version 2 sidecar in
 
 ```sh
 mkdir -p ~/.local/share/xpd/indexes.d
-xpo sidecar --out ~/.local/share/xpd/indexes.d/xpo.json
+uvx xpo@latest sidecar --out ~/.local/share/xpd/indexes.d/xpo.json
 ```
 
 Over MCP, call the `sidecar` tool. It writes `.xpd/indexes/xpo.json` inside the project root by default (pass `out` for another path inside the root), and the xpd MCP `find` tool picks it up with no extra arguments.

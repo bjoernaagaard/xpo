@@ -3,18 +3,18 @@ title: Unified CI audits
 description: Combine xpd static diagnostics, all 6 domain workflow surveys, and open SQLite ledger debt into one xpo audit check.
 ---
 
-`xpo audit` parses `.py` files once via `ast-grep`, invokes `${XPD_BIN:-xpd} check <paths> --format json`, runs all 6 domain workflow surveys, and inspects `.xpo/ledger.sqlite` for open runs and unanswered checklist questions.
+`xpo audit` parses `.py` files once via `ast-grep`, invokes `uvx xpd@latest check <paths> --format json`, runs all 6 domain workflow surveys, and inspects `.xpo/ledger.sqlite` for open runs and unanswered checklist questions.
 
 ```sh title="Run a unified audit"
-xpo audit src/ --db .xpo/ledger.sqlite --format json
+uvx xpo@latest audit src/ --db .xpo/ledger.sqlite --format json
 ```
 
 ## Override the `xpd` binary path
 
-In CI environments where `xpd` is built or cached outside `PATH`, set `XPD_BIN`:
+To test an unreleased checkout, set `XPD_BIN` to one executable path. Leave it unset for normal audits.
 
 ```sh
-XPD_BIN=/path/to/xpd xpo audit src/ --format json
+XPD_BIN=/path/to/xpd uvx xpo@latest audit src/ --format json
 ```
 
-`xpo audit` captures `xpd`'s exit code and stderr inside the structured JSON report rather than aborting, so your CI step can inspect `xpd`, `workflows`, and `ledger_debt` (`open_runs`, `unanswered_questions`, `open_run_ids`) together.
+If uvx or the selected executable fails, the report sets `xpd_check.ok` to `false` and includes the error. The workflow and ledger results remain available. The audit never falls back to a bare `xpd` on `PATH`.

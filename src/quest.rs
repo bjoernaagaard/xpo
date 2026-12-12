@@ -64,7 +64,7 @@ pub(crate) fn plan_quest(goal: &str, paths: &[PathBuf]) -> QuestPlan {
         push_step(
             "xpd",
             None,
-            format!("xpd audit {target_arg} --strict-clean --format json"),
+            format!("uvx xpd@latest audit {target_arg} --strict-clean --format json"),
             "audit",
             json!({"paths": path_strings, "strict_clean": true}),
             "Run fast static lint and autofix audit before domain workflow gates.",
@@ -75,7 +75,7 @@ pub(crate) fn plan_quest(goal: &str, paths: &[PathBuf]) -> QuestPlan {
             push_step(
                 "xpo",
                 Some(slug),
-                format!("xpo workflow start {slug} {target_arg} --format json"),
+                format!("uvx xpo@latest workflow start {slug} {target_arg} --format json"),
                 "workflow_start",
                 json!({"workflow": slug, "paths": path_strings}),
                 wf.summary(),
@@ -93,7 +93,10 @@ pub(crate) fn plan_quest(goal: &str, paths: &[PathBuf]) -> QuestPlan {
         push_step(
             "xpv",
             Some("look"),
-            format!("xpv look {}{flags} --format json", quote_path(&target)),
+            format!(
+                "uvx xpv@latest look {}{flags} --format json",
+                quote_path(&target)
+            ),
             "look_inspect",
             json!({"target":target,"static_only":source}),
             "Inspect the supplied visualization target.",
@@ -103,7 +106,7 @@ pub(crate) fn plan_quest(goal: &str, paths: &[PathBuf]) -> QuestPlan {
         push_step(
             "xpo",
             Some("audit"),
-            format!("xpo audit {target_arg} --format json"),
+            format!("uvx xpo@latest audit {target_arg} --format json"),
             "audit_project",
             json!({"paths": path_strings}),
             "Verify zero blocking workflow findings and zero open ledger debt.",

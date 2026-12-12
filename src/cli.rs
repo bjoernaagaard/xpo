@@ -232,42 +232,42 @@ const COMMAND_SPECS: &[CommandSpec] = &[
     CommandSpec {
         name: "workflow",
         summary: "Survey, start, inspect, answer, or finish a durable Duroxide workflow ledger",
-        example: "xpo workflow start time-series forecast.py --format json",
+        example: "uvx xpo@latest workflow start time-series forecast.py --format json",
     },
     CommandSpec {
         name: "audit",
         summary: "Run unified multi-workflow audit composing xpd check, 6 workflow surveys, and ledger debt",
-        example: "xpo audit src/ --format json",
+        example: "uvx xpo@latest audit src/ --format json",
     },
     CommandSpec {
         name: "quest",
         summary: "Route a goal across xpd (static), xpo (workflows), and xpv (visual presentation)",
-        example: "xpo quest \"forecast demand and verify chart\" --paths src/ --format json",
+        example: "uvx xpo@latest quest \"forecast demand and verify chart\" --paths src/ --format json",
     },
     CommandSpec {
         name: "catalog",
         summary: "Inspect embedded catalogs for all 6 domain workflows and 7 analysis playbooks",
-        example: "xpo catalog time-series --format json",
+        example: "uvx xpo@latest catalog time-series --format json",
     },
     CommandSpec {
         name: "provider",
         summary: "Initialize and verify the bundled Duroxide SQLite provider",
-        example: "xpo provider check --db .xpo/ledger.sqlite --format json",
+        example: "uvx xpo@latest provider check --db .xpo/ledger.sqlite --format json",
     },
     CommandSpec {
         name: "commands",
         summary: "Emit machine-readable CLI capability manifest for coding agents",
-        example: "xpo commands --format json",
+        example: "uvx xpo@latest commands --format json",
     },
     CommandSpec {
         name: "sidecar",
         summary: "Export schema_version 2 sidecar index JSON for xpd find --index",
-        example: "xpo sidecar --out ~/.local/share/xpd/indexes.d/xpo.json",
+        example: "uvx xpo@latest sidecar --out ~/.local/share/xpd/indexes.d/xpo.json",
     },
     CommandSpec {
         name: "mcp",
         summary: "Run MCP 2026-07-28 server (10 tools, resources, prompts, completions, SEP-2663 tasks, stdio/HTTP)",
-        example: "xpo mcp --root .",
+        example: "uvx xpo@latest mcp --root .",
     },
 ];
 
