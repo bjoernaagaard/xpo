@@ -8,6 +8,9 @@ ruff = "0.17.6"
 ty = "1.1.0"
 node = "26.13.1"
 uv = "0.13.12"
+jq = "1.8.2"
+jsonschema = "17.3.3"
+"npm:@modelcontextprotocol/inspector" = "2.19.0"
 
 [env]
 CARGO_BUILD_JOBS = "6"
@@ -366,99 +369,78 @@ PY
 [tasks.contract]
 description = "Check the xpd and xpv commands, MCP arguments and sidecar that xpo emits against uvx xpd@latest and xpv@latest"
 run = '''
+#!/usr/bin/env bash
 set -euo pipefail
 BIN="${XPO_BIN:-${CARGO_TARGET_DIR:-target}/debug/xpo}"
 if [ ! -x "$BIN" ]; then
   cargo build --quiet --bin xpo
 fi
-python3 - "$BIN" <<'PY'
-import json, pathlib, shlex, subprocess, sys, tempfile
+BIN=$(realpath "$BIN")
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+cd "$t"
+export MCP_CATALOG_PATH="$t/inspector-catalog.json" MCP_CLIENT_CONFIG_PATH="$t/inspector-client.json"
+printf "import pandas as pd\ndf = pd.DataFrame({'a': [1]})\ndf.dropna(inplace=True)\n" > chart.py
+printf '<!doctype html><title>x</title>\n' > dashboard.html
+inspect() { local server=$1; shift; mcp-inspector --cli -q --format json --cwd "$t" uvx "$server@latest" mcp "$@"; }
 
-bin_path = str(pathlib.Path(sys.argv[1]).resolve())
-TYPES = {"array": list, "boolean": bool, "string": str, "object": dict, "integer": int}
+# Published contracts: MCP inputSchemas and the CLI commands manifests.
+for server in xpd xpv; do inspect "$server" --method tools/list > "tools.$server.json"; done
+{ uvx xpd@latest commands; uvx xpv@latest commands --format json; } | jq -s '{
+  xpd: (.[0] | map(select(.name | split(" ") | length == 2) | {key: (.name | split(" ")[1]), value: [.arguments[] | select(.long) | "--" + .long]}) | from_entries),
+  xpv: (.[1].commands | map({key: .name, value: .flags}) | from_entries)}' > flags.json
 
-def run(argv, **kw):
-    return subprocess.run(argv, text=True, capture_output=True, check=False, timeout=300, **kw)
+# Hand-offs xpo emits. A rendered xpv look needs headless Chrome, so it is checked but not called.
+"$BIN" quest "forecast demand and review chart" --paths chart.py --paths dashboard.html --format json | jq -c '.steps[]
+  | select(.mcp_server == "xpd" or .mcp_server == "xpv")
+  | {origin: "quest step \(.order)", server: .mcp_server, tool: .mcp_tool, arguments: .mcp_arguments, command,
+     live: (.mcp_tool != "look_inspect" or .mcp_arguments.static_only == true)}' > handoffs.jsonl
+jq -s -e 'map(.server) | unique == ["xpd", "xpv"]' handoffs.jsonl >/dev/null || { echo "xpo-contract: quest no longer hands off to both xpd and xpv" >&2; exit 1; }
+"$BIN" audit chart.py --db "$t/absent.sqlite" --format json | jq -c -e '
+  if .xpd_check.ok and .next.server == "xpd" then {origin: "audit next", server: .next.server, tool: .next.tool, arguments: .next.arguments, live: true}
+  else error("xpo-contract: audit did not run xpd and continue with an xpd tool: \(.xpd_check), \(.next)") end' >> handoffs.jsonl
 
-def published_tools(server):
-    reqs = "\n".join(json.dumps(m) for m in [
-        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "xpo-contract", "version": "1"}}},
-        {"jsonrpc": "2.0", "method": "notifications/initialized"},
-        {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
-    ]) + "\n"
-    out = run(["uvx", f"{server}@latest", "mcp"], input=reqs)
-    listed = [m for m in map(json.loads, filter(str.strip, out.stdout.splitlines())) if m.get("id") == 2]
-    assert listed and "result" in listed[0], f"xpo-contract: uvx {server}@latest mcp tools/list failed: {out.stderr[-400:]}"
-    return {tool["name"]: tool["inputSchema"] for tool in listed[0]["result"]["tools"]}
+while IFS= read -r handoff <&3; do
+  origin=$(jq -r .origin <<<"$handoff"); server=$(jq -r .server <<<"$handoff"); tool=$(jq -r .tool <<<"$handoff")
+  # The published servers ignore unknown arguments, so the schema forbids them.
+  jq -e --arg tool "$tool" --arg origin "$origin" --arg server "$server" '
+    (.result.tools[] | select(.name == $tool) | .inputSchema + {additionalProperties: false})
+    // error("xpo-contract: \($origin) names \($server) MCP tool \($tool), which uvx \($server)@latest does not list")' "tools.$server.json" > schema.json
+  jq .arguments <<<"$handoff" > arguments.json
+  jsonschema validate schema.json arguments.json >/dev/null 2>&1 || { echo "xpo-contract: $origin $server.$tool arguments break its published inputSchema" >&2; jsonschema validate schema.json arguments.json >&2 || true; exit 1; }
+  if [ "$(jq .live <<<"$handoff")" = true ]; then
+    inspect "$server" --method tools/call --tool-name "$tool" --tool-args-json "$(cat arguments.json)" > result.json \
+      || { echo "xpo-contract: $origin $server.$tool call was refused" >&2; exit 1; }
+    jq -e --arg tool "$tool" --arg origin "$origin" '
+      ({audit: ["schema_version", "strict_clean"], look_inspect: ["schema_version", "defects"], check: ["issues"]}[$tool] // []) as $keys
+      | if .result.isError == false and (.result.structuredContent | type == "object") and ($keys - (.result.structuredContent | keys) == []) then true
+        else error("xpo-contract: \($origin) \($tool) call failed or lacks \($keys): \(.result)") end' result.json >/dev/null
+  fi
+  command=$(jq -r '.command // empty' <<<"$handoff")
+  [ -n "$command" ] || continue
+  # Split the emitted command without a shell, then run only the trusted launcher with checked arguments.
+  mapfile -d '' argv < <(printf '%s' "$command" | xargs printf '%s\0')
+  [ "${argv[0]:-} ${argv[1]:-}" = "uvx $server@latest" ] || { echo "xpo-contract: $origin command does not launch uvx $server@latest: $command" >&2; exit 1; }
+  jq -e -n --slurpfile flags flags.json --arg server "$server" --arg origin "$origin" '
+    $ARGS.positional[0] as $sub | $flags[0][$server][$sub] as $known
+    | if $known == null then error("xpo-contract: \($origin) runs `\($server) \($sub)`, which uvx \($server)@latest does not publish") else
+      ($ARGS.positional[1:] | map(select(startswith("--")) | split("=")[0]) - $known) as $unknown
+      | if $unknown == [] then true else error("xpo-contract: \($origin) passes \($unknown) to `\($server) \($sub)`, which publishes \($known)") end end' \
+    --args -- "${argv[@]:2}" >/dev/null
+  [ "$(jq .live <<<"$handoff")" = true ] || continue
+  rc=0; uvx "$server@latest" "${argv[@]:2}" > report.json || rc=$?
+  [ "$rc" -le 1 ] || { echo "xpo-contract: $origin \`$command\` exited $rc" >&2; exit 1; }
+  key=strict_clean; [ "$server" = xpd ] || key=defects
+  jq -e --arg key "$key" --arg origin "$origin" '
+    if has("schema_version") and has($key) then true else error("xpo-contract: \($origin) JSON lacks \($key): \(keys)") end' report.json >/dev/null
+done 3< handoffs.jsonl
 
-def published_flags():
-    xpd = json.loads(run(["uvx", "xpd@latest", "commands"]).stdout)
-    xpv = json.loads(run(["uvx", "xpv@latest", "commands", "--format", "json"]).stdout)["commands"]
-    flags = {("xpd", c["name"].split()[1]): {f"--{a['long']}" for a in c["arguments"] if a["long"]} for c in xpd}
-    flags |= {("xpv", c["name"]): set(c["flags"]) for c in xpv}
-    return flags
-
-schemas = {server: published_tools(server) for server in ("xpd", "xpv")}
-flags = published_flags()
-
-def check_mcp(server, tool, arguments, origin):
-    schema = schemas[server].get(tool)
-    assert schema is not None, f"xpo-contract: {origin} names {server} MCP tool {tool!r}, which uvx {server}@latest does not list"
-    props = schema.get("properties", {})
-    unknown = sorted(set(arguments) - set(props))
-    missing = sorted(set(schema.get("required", [])) - set(arguments))
-    assert not unknown and not missing, f"xpo-contract: {origin} {server}.{tool} unknown={unknown} missing={missing}"
-    for key, value in arguments.items():
-        declared = props[key].get("type")
-        names = declared if isinstance(declared, list) else [declared]
-        if value is None and "null" in names or not all(n in TYPES for n in names if n != "null"):
-            continue
-        expected = tuple(TYPES[n] for n in names if n != "null")
-        assert isinstance(value, expected), f"xpo-contract: {origin} {server}.{tool}.{key}={value!r} is not {declared}"
-
-def check_command(server, command, origin):
-    argv = shlex.split(command)
-    assert argv[:2] == ["uvx", f"{server}@latest"], f"xpo-contract: {origin} command {command!r}"
-    known = flags.get((server, argv[2]))
-    assert known is not None, f"xpo-contract: {origin} runs `{server} {argv[2]}`, which uvx {server}@latest does not publish"
-    unknown = sorted({a.split("=")[0] for a in argv[3:] if a.startswith("--")} - known)
-    assert not unknown, f"xpo-contract: {origin} passes {unknown} to `{server} {argv[2]}`, which publishes {sorted(known)}"
-    return argv
-
-with tempfile.TemporaryDirectory() as tmp:
-    t = pathlib.Path(tmp)
-    (t / "chart.py").write_text("import pandas as pd\ndf = pd.DataFrame({'a': [1]})\ndf.dropna(inplace=True)\n")
-    (t / "dashboard.html").write_text("<!doctype html><title>x</title>\n")
-    xpo = lambda *args: json.loads(subprocess.check_output([bin_path, *args, "--format", "json"], cwd=t, text=True))
-
-    plan = xpo("quest", "forecast demand and review chart", "--paths", "chart.py", "--paths", "dashboard.html")
-    companion = [s for s in plan["steps"] if s["mcp_server"] in schemas]
-    assert {s["mcp_server"] for s in companion} == {"xpd", "xpv"}, plan
-    for step in companion:
-        origin = f"quest step {step['order']}"
-        check_mcp(step["mcp_server"], step["mcp_tool"], step["mcp_arguments"], origin)
-        argv = check_command(step["tool"], step["command"], origin)
-        if step["tool"] == "xpv" and "--static-only" not in argv:
-            continue  # a rendered look needs headless Chrome; its flags are checked above
-        out = run(argv, cwd=t)
-        assert out.returncode in (0, 1), f"xpo-contract: {origin} `{step['command']}` exited {out.returncode}: {out.stderr[-400:]}"
-        report = json.loads(out.stdout)
-        expected = {"xpd": "strict_clean", "xpv": "defects"}[step["tool"]]
-        assert "schema_version" in report and expected in report, f"xpo-contract: {origin} JSON lacks {expected!r}: {sorted(report)}"
-
-    audited = xpo("audit", "chart.py", "--db", str(t / "absent.sqlite"))
-    nxt = audited["next"]
-    assert audited["xpd_check"]["ok"] and nxt and nxt["server"] == "xpd", audited
-    check_mcp(nxt["server"], nxt["tool"], nxt["arguments"], "audit next")
-
-    sidecar = t / "xpo.json"
-    subprocess.check_output([bin_path, "sidecar", "--out", str(sidecar)])
-    for entry in json.loads(sidecar.read_text())["entries"]:
-        found = run(["uvx", "xpd@latest", "find", entry["name"], "--index", str(sidecar), "--package", "xpo", "--format", "json"])
-        assert found.returncode == 0, f"xpo-contract: xpd find --index rejected the sidecar: {found.stderr[-400:]}"
-        names = {hit["name"] for hits in json.loads(found.stdout).values() for hit in hits}
-        assert entry["name"] in names, f"xpo-contract: xpd find --index cannot find sidecar entry {entry['name']!r}"
-PY
+# xpd find reads the sidecar xpo exports, including its schema_version.
+"$BIN" sidecar --out "$t/xpo.json" >/dev/null
+while IFS= read -r name <&3; do
+  uvx xpd@latest find "$name" --index "$t/xpo.json" --package xpo --format json > found.json || { echo "xpo-contract: xpd find --index rejected the sidecar" >&2; exit 1; }
+  jq -e --arg name "$name" 'if [.[][] | .name] | index($name) then true else error("xpo-contract: xpd find --index cannot find sidecar entry \($name)") end' found.json >/dev/null
+done 3< <(jq -r '.entries[].name' "$t/xpo.json")
 '''
 
 [tasks.adapter-cases]
