@@ -419,7 +419,9 @@ while IFS= read -r handoff <&3; do
   command=$(jq -r '.command // empty' <<<"$handoff")
   [ -n "$command" ] || continue
   # Split the emitted command without a shell, then run only the trusted launcher with checked arguments.
-  mapfile -d '' argv < <(printf '%s' "$command" | xargs printf '%s\0')
+  printf '%s' "$command" | xargs printf '%s\0' > argv.bin
+  argv=()
+  while IFS= read -r -d '' arg; do argv+=("$arg"); done < argv.bin
   [ "${argv[0]:-} ${argv[1]:-}" = "uvx $server@latest" ] || { echo "xpo-contract: $origin command does not launch uvx $server@latest: $command" >&2; exit 1; }
   jq -e -n --slurpfile flags flags.json --arg server "$server" --arg origin "$origin" '
     $ARGS.positional[0] as $sub | $flags[0][$server][$sub] as $known
