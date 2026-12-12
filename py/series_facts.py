@@ -553,6 +553,7 @@ def measure_panel(data: PanelSource) -> Fact:
         msg = "series() must supply unique_id, ds and y, with no missing series IDs"
         raise ValueError(msg)
     claims = config.get("periods", panel.attrs.get("periods", {}))
+    entities = panel.groupby("unique_id")
     facts = [
         measure_series(
             str(entity),
@@ -560,7 +561,7 @@ def measure_panel(data: PanelSource) -> Fact:
             claims.get(str(entity), []) if isinstance(claims, dict) else claims,
             config.get("freq"),
         )
-        for entity, group in panel.groupby("unique_id")
+        for entity, group in entities
     ]
     reserved = {
         "unique_id",
@@ -580,14 +581,13 @@ def measure_panel(data: PanelSource) -> Fact:
             )
         )
     )
+    varying = entities[list(metadata)].nunique().gt(1).any()
     valid = [fact for fact in facts if fact["is_time_series"]]
     with threadpool_limits(limits=1):
         groups = profile_groups(valid, metadata)
     return {
         "series": facts,
-        "varying_columns": [
-            str(name) for name in metadata if panel.groupby("unique_id")[name].nunique().gt(1).any()
-        ],
+        "varying_columns": varying.index[varying].astype(str).tolist(),
         **groups,
         "hierarchy": hierarchy_errors(panel, config.get("hierarchy", {})),
     }
