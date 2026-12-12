@@ -348,7 +348,23 @@ def front_checkpoint(
     }
 
 
-def pymoo_residuals(problem: pymoo.core.problem.Problem, population: Population | None) -> Facts:
+def closest_margins(
+    margins: list[dict[str, float | int | str]],
+) -> list[dict[str, float | int | str]]:
+    closest = {}
+    for margin in margins:
+        key = (
+            margin["kind"] if margin["kind"] not in {"lower-bound", "upper-bound"} else "bound",
+            margin["constraint"],
+        )
+        if key not in closest or abs(float(margin["margin"])) < abs(float(closest[key]["margin"])):
+            closest[key] = margin
+    return list(closest.values())
+
+
+def pymoo_residuals(
+    problem: pymoo.core.problem.Problem, population: Population | None, *, all_margins: bool = False
+) -> Facts:
     maximum: dict[str, float | int | str] | None = None
     maximum_value: float | None = None
     margins: list[dict[str, float | int | str]] = []
@@ -379,6 +395,12 @@ def pymoo_residuals(problem: pymoo.core.problem.Problem, population: Population 
                     if maximum_value is None or value > maximum_value:
                         maximum_value = value
                         maximum = location | {"maximum": value}
+    method = "raw margins from candidate constraints and bounds"
+    if not all_margins and len(margins) > problem.n_var:
+        method = (
+            f"Closest signed margin per constraint or bounded variable from {len(margins)} margins"
+        )
+        margins = closest_margins(margins)
     return {
         "pymoo-constraint-violation": metric(
             maximum,
@@ -388,7 +410,7 @@ def pymoo_residuals(problem: pymoo.core.problem.Problem, population: Population 
         ),
         "constraint-binding-hints": metric(
             margins or None,
-            "raw margins from candidate constraints and bounds",
+            method,
             reason="No returned margins.",
             units="constraint units",
         ),
@@ -466,7 +488,7 @@ def pymoo_facts(descriptor: dict) -> Facts:
         "duality-gap": metric(
             None, "pymoo population search", reason="The algorithm supplies no dual certificate."
         ),
-        **pymoo_residuals(problem, candidates),
+        **pymoo_residuals(problem, candidates, all_margins=descriptor.get("all_margins", False)),
     }
 
 

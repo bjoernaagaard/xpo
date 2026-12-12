@@ -64,24 +64,35 @@ def read_panel(data: PanelSource) -> pd.DataFrame:
     return pd.DataFrame(data)
 
 
-def cadence_of(frame: pd.DataFrame) -> tuple[Fact, Fact, pd.Series, pd.Timedelta | None]:
+def cadence_of(
+    frame: pd.DataFrame, freq: int | None = None
+) -> tuple[Fact, Fact, pd.Series, pd.Timedelta | int | None]:
     raw = frame["ds"]
     identifier = (
         pd.api.types.is_numeric_dtype(raw) or raw.astype(str).str.fullmatch(r"[+-]?\d+").all()
     )
-    stamps = (
-        pd.to_datetime(raw, format="mixed", errors="coerce", utc=True)
-        if not identifier
-        else pd.Series(pd.NaT, index=raw.index)
-    )
+    integer = identifier and type(freq) is int and freq > 0
+    if integer:
+        stamps = pd.to_numeric(raw, errors="coerce")
+        stamps = stamps.where(np.isfinite(stamps) & (stamps % 1 == 0))
+    elif identifier:
+        stamps = pd.Series(pd.NaT, index=raw.index)
+    else:
+        stamps = pd.to_datetime(raw, format="mixed", errors="coerce", utc=True)
     valid = stamps.dropna()
-    ordered = pd.DatetimeIndex(valid.unique()).sort_values()
+    ordered = pd.Index(valid.unique()).sort_values()
     steps = ordered[1:] - ordered[:-1]
-    step, count = Counter(steps).most_common(1)[0] if len(steps) else (None, 0)
-    share = count / len(steps) if len(steps) else 0.0
+    if integer:
+        step = freq
+        count = (steps == step).sum() if len(steps) else 0
+        if any(delta % step for delta in steps):
+            count = 0
+    else:
+        step, count = Counter(steps).most_common(1)[0] if len(steps) else (None, 0)
+    share = float(count / len(steps)) if len(steps) else 0.0
     values = pd.to_numeric(frame["y"], errors="coerce").replace([np.inf, -np.inf], np.nan)
     y = (
-        pd.Series(values.to_numpy(), index=pd.DatetimeIndex(stamps))
+        pd.Series(values.to_numpy(), index=pd.Index(stamps))
         .loc[lambda series: series.index.notna()]
         .groupby(level=0)
         .mean()
@@ -109,7 +120,7 @@ def cadence_of(frame: pd.DataFrame) -> tuple[Fact, Fact, pd.Series, pd.Timedelta
         {
             "missing": gaps,
             "duplicates": int(valid.duplicated().sum()),
-            "out_of_order": int((valid.diff() < pd.Timedelta(0)).sum()),
+            "out_of_order": int((valid.diff() < (0 if integer else pd.Timedelta(0))).sum()),
             "unparsed": len(raw) - len(valid),
         },
         y,
@@ -204,8 +215,14 @@ def variance_and_breaks(y: pd.Series) -> tuple[Fact | None, Fact]:
     }
 
 
-def seasonality_of(y: pd.Series, step: pd.Timedelta, claims: list[float]) -> list[Fact]:
-    regular = y.asfreq(step).interpolate(limit_direction="both")
+def seasonality_of(y: pd.Series, step: pd.Timedelta | int, claims: list[float]) -> list[Fact]:
+    if isinstance(step, int):
+        grid = range(int(y.index.min()), int(y.index.max()) + 1, step)
+        if len(grid) > 100 * len(y):
+            return []
+        regular = y.reindex(grid).interpolate(limit_direction="both")
+    else:
+        regular = y.asfreq(step).interpolate(limit_direction="both")
     signal = regular.to_numpy()
     delta = np.arange(len(signal))
     slope, intercept = np.polyfit(delta, signal, 1)
@@ -284,8 +301,10 @@ def declared_periods(group: pd.DataFrame, claims: PeriodClaims) -> list[float]:
     )
 
 
-def measure_series(entity: str, frame: pd.DataFrame, claims: PeriodClaims) -> Fact:
-    cadence, gaps, series, step = cadence_of(frame)
+def measure_series(
+    entity: str, frame: pd.DataFrame, claims: PeriodClaims, freq: int | None = None
+) -> Fact:
+    cadence, gaps, series, step = cadence_of(frame, freq)
     result = {
         "unique_id": entity,
         "cadence": cadence,
@@ -306,7 +325,11 @@ def measure_series(entity: str, frame: pd.DataFrame, claims: PeriodClaims) -> Fa
         "adi": intermittent["adi"] or len(y),
         "entropy": trend["entropy"],
         "scale": trend["scale"],
-        "cadence_seconds": step.total_seconds(),
+        **(
+            {"cadence_steps": step}
+            if isinstance(step, int)
+            else {"cadence_seconds": step.total_seconds()}
+        ),
     }
     for season in seasonal:
         period = season["period"]
@@ -532,7 +555,10 @@ def measure_panel(data: PanelSource) -> Fact:
     claims = config.get("periods", panel.attrs.get("periods", {}))
     facts = [
         measure_series(
-            str(entity), group, claims.get(str(entity), []) if isinstance(claims, dict) else claims
+            str(entity),
+            group,
+            claims.get(str(entity), []) if isinstance(claims, dict) else claims,
+            config.get("freq"),
         )
         for entity, group in panel.groupby("unique_id")
     ]

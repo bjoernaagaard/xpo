@@ -198,7 +198,7 @@ def resolve_scorer(spec: object) -> tuple[str, Callable]:
 
 def fold_roles(fold: dict, size: int) -> dict[str, np.ndarray]:
     roles: dict[str, np.ndarray] = {}
-    seen: set[int] = set()
+    seen: dict[int, str] = {}
     for role in ROLES:
         rows = list(fold.get(role, ()))
         if not rows and role in {"fit", "validation"}:
@@ -213,10 +213,14 @@ def fold_roles(fold: dict, size: int) -> dict[str, np.ndarray]:
             msg = f"Fold {fold['id']} has invalid positional indices in {role}."
             raise ModelAdapterError(msg)
         unique = {int(row) for row in rows}
-        if len(unique) != len(rows) or seen.intersection(unique):
-            msg = f"Fold {fold['id']} has overlapping or duplicate rows in {role}."
+        if len(unique) != len(rows):
+            msg = f"Fold {fold['id']} has duplicate rows in {role}."
             raise ModelAdapterError(msg)
-        seen.update(unique)
+        for row in sorted(unique):
+            if row in seen:
+                msg = f"Fold {fold['id']} has overlapping row {row} in {seen[row]} and {role}."
+                raise ModelAdapterError(msg)
+            seen[row] = role
         roles[role] = np.asarray(rows, dtype=np.intp)
     return roles
 

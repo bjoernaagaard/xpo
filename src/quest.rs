@@ -83,12 +83,19 @@ pub(crate) fn plan_quest(goal: &str, paths: &[PathBuf]) -> QuestPlan {
         }
     }
     for target in targets {
+        let source = std::path::Path::new(&target)
+            .extension()
+            .and_then(|v| v.to_str())
+            .is_some_and(|s| matches!(s, "py" | "ts" | "tsx" | "js" | "jsx"))
+            && !target.contains("://")
+            && !lower.contains("render");
+        let flags = if source { " --static-only" } else { "" };
         push_step(
             "xpv",
             Some("look"),
-            format!("xpv look {} --format json", quote_path(&target)),
+            format!("xpv look {}{flags} --format json", quote_path(&target)),
             "look_inspect",
-            json!({"target":target}),
+            json!({"target":target,"static_only":source}),
             "Inspect the supplied visualization target.",
         );
     }
