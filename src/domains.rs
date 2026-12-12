@@ -47,6 +47,7 @@ pub(crate) struct ParsedPythonFile {
     file: String,
     source: String,
     calls: Vec<(usize, String)>,
+    split_conflicts: Vec<usize>,
 }
 
 #[derive(Debug, Clone, Serialize, JsonSchema, Default)]
@@ -123,6 +124,7 @@ pub(crate) fn parse_python_files(paths: &[PathBuf]) -> (Vec<ParsedPythonFile>, C
             file: file.display().to_string(),
             source,
             calls,
+            split_conflicts: split_mismatches(&root),
         });
     }
     coverage.processed = parsed.len();
@@ -354,7 +356,106 @@ fn check_feature_eng(parsed: &ParsedPythonFile, findings: &mut Vec<DomainFinding
     }
 }
 
+type PythonNode<'a> = ast_grep_core::Node<'a, ast_grep_core::tree_sitter::StrDoc<SupportLang>>;
+
+fn splitter(node: &PythonNode<'_>) -> bool {
+    node.kind() == "call"
+        && node.field("function").is_some_and(|f| {
+            matches!(
+                f.text().rsplit('.').next(),
+                Some("TimeSeriesSplit" | "GroupKFold" | "StratifiedGroupKFold")
+            )
+        })
+}
+
+fn split_mismatches(root: &PythonNode<'_>) -> Vec<usize> {
+    let mut random = BTreeSet::new();
+    let mut bound = BTreeSet::new();
+    let mut conflicts = Vec::new();
+    for node in root
+        .dfs()
+        .filter(|n| matches!(n.kind().as_ref(), "assignment" | "call"))
+    {
+        let scope = node
+            .ancestors()
+            .find(|n| {
+                matches!(
+                    n.kind().as_ref(),
+                    "function_definition" | "class_definition" | "lambda"
+                )
+            })
+            .map(|n| n.range().start);
+        if node.kind() == "assignment" {
+            if let Some(left) = node.field("left").filter(|n| n.kind() == "identifier") {
+                let key = (scope, left.text().into_owned());
+                bound.remove(&key);
+                random.retain(|(owner, x, y)| *owner != scope || (x != &key.1 && y != &key.1));
+                if node.field("right").as_ref().is_some_and(splitter) {
+                    bound.insert(key);
+                }
+            }
+            continue;
+        }
+        let (Some(f), Some(args)) = (node.field("function"), node.field("arguments")) else {
+            continue;
+        };
+        let name = f.field("attribute").unwrap_or_else(|| f.clone());
+        let offset = match name.text().as_ref() {
+            "cross_val_score" | "cross_validate" => 1,
+            "train_test_split" | "split" => 0,
+            _ => continue,
+        };
+        let mut positional = args
+            .children()
+            .filter(|a| a.is_named() && a.kind() != "comment")
+            .skip(offset);
+        let (Some(x), Some(y)) = (positional.next(), positional.next()) else {
+            continue;
+        };
+        if x.kind() != "identifier" || y.kind() != "identifier" {
+            continue;
+        }
+        let key = (scope, x.text().into_owned(), y.text().into_owned());
+        let keyword = |key: &str| {
+            args.children()
+                .find(|a| a.field("name").is_some_and(|n| n.text() == key))
+                .and_then(|a| a.field("value"))
+        };
+        if name.text() == "train_test_split" {
+            if keyword("shuffle").is_none_or(|v| v.kind() == "true") {
+                random.insert(key);
+            }
+            continue;
+        }
+        let cv = if offset == 1 {
+            keyword("cv")
+        } else {
+            f.field("object")
+        };
+        if random.contains(&key)
+            && cv.is_some_and(|v| splitter(&v) || bound.contains(&(scope, v.text().into_owned())))
+        {
+            conflicts.push(name.start_pos().line() + 1);
+        }
+    }
+    conflicts
+}
+
 fn check_modeling(parsed: &ParsedPythonFile, findings: &mut Vec<DomainFinding>) {
+    for &line in &parsed.split_conflicts {
+        push_finding(
+            findings,
+            &FindingSpec {
+                workflow: WorkflowKind::Modeling,
+                kind: "split-mismatch",
+                severity: FindingSeverity::Warning,
+                detail: "A random holdout and grouped or chronological validation use the same inputs",
+                fix: "Respect the same group or time boundary in both holdout and validation.",
+            },
+            &parsed.file,
+            line,
+        );
+    }
     for (line, call) in &parsed.calls {
         if (call.contains("RandomForest")
             || call.contains("GradientBoosting")
