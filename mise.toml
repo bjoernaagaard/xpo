@@ -221,6 +221,7 @@ with tempfile.TemporaryDirectory() as tmp:
         }
         cli_groups = {"workflow", "provider"}  # subcommand <sub> maps to tool <group>_<sub>
         manifest = json.loads(subprocess.check_output([bin_path, "commands", "--format", "json"], text=True))
+        assert all(shlex.split(entry["example"])[:3] == ["uvx", "xpo@latest", entry["name"]] for entry in manifest["commands"]), manifest
         required_tools = set()
         for entry in manifest["commands"]:
             name = entry["name"]
