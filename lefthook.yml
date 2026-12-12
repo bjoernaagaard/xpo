@@ -50,6 +50,8 @@ ci:
             run: cargo build --quiet --bin xpo
           - name: smoke
             run: mise run smoke
+          - name: companion contract
+            run: mise run contract
 
 pre-push:
   parallel: true

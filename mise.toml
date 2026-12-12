@@ -363,6 +363,104 @@ with tempfile.TemporaryDirectory() as tmp:
 PY
 '''
 
+[tasks.contract]
+description = "Check the xpd and xpv commands, MCP arguments and sidecar that xpo emits against uvx xpd@latest and xpv@latest"
+run = '''
+set -euo pipefail
+BIN="${XPO_BIN:-${CARGO_TARGET_DIR:-target}/debug/xpo}"
+if [ ! -x "$BIN" ]; then
+  cargo build --quiet --bin xpo
+fi
+python3 - "$BIN" <<'PY'
+import json, pathlib, shlex, subprocess, sys, tempfile
+
+bin_path = str(pathlib.Path(sys.argv[1]).resolve())
+TYPES = {"array": list, "boolean": bool, "string": str, "object": dict, "integer": int}
+
+def run(argv, **kw):
+    return subprocess.run(argv, text=True, capture_output=True, check=False, timeout=300, **kw)
+
+def published_tools(server):
+    reqs = "\n".join(json.dumps(m) for m in [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "xpo-contract", "version": "1"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+    ]) + "\n"
+    out = run(["uvx", f"{server}@latest", "mcp"], input=reqs)
+    listed = [m for m in map(json.loads, filter(str.strip, out.stdout.splitlines())) if m.get("id") == 2]
+    assert listed and "result" in listed[0], f"xpo-contract: uvx {server}@latest mcp tools/list failed: {out.stderr[-400:]}"
+    return {tool["name"]: tool["inputSchema"] for tool in listed[0]["result"]["tools"]}
+
+def published_flags():
+    xpd = json.loads(run(["uvx", "xpd@latest", "commands"]).stdout)
+    xpv = json.loads(run(["uvx", "xpv@latest", "commands", "--format", "json"]).stdout)["commands"]
+    flags = {("xpd", c["name"].split()[1]): {f"--{a['long']}" for a in c["arguments"] if a["long"]} for c in xpd}
+    flags |= {("xpv", c["name"]): set(c["flags"]) for c in xpv}
+    return flags
+
+schemas = {server: published_tools(server) for server in ("xpd", "xpv")}
+flags = published_flags()
+
+def check_mcp(server, tool, arguments, origin):
+    schema = schemas[server].get(tool)
+    assert schema is not None, f"xpo-contract: {origin} names {server} MCP tool {tool!r}, which uvx {server}@latest does not list"
+    props = schema.get("properties", {})
+    unknown = sorted(set(arguments) - set(props))
+    missing = sorted(set(schema.get("required", [])) - set(arguments))
+    assert not unknown and not missing, f"xpo-contract: {origin} {server}.{tool} unknown={unknown} missing={missing}"
+    for key, value in arguments.items():
+        declared = props[key].get("type")
+        names = declared if isinstance(declared, list) else [declared]
+        if value is None and "null" in names or not all(n in TYPES for n in names if n != "null"):
+            continue
+        expected = tuple(TYPES[n] for n in names if n != "null")
+        assert isinstance(value, expected), f"xpo-contract: {origin} {server}.{tool}.{key}={value!r} is not {declared}"
+
+def check_command(server, command, origin):
+    argv = shlex.split(command)
+    assert argv[:2] == ["uvx", f"{server}@latest"], f"xpo-contract: {origin} command {command!r}"
+    known = flags.get((server, argv[2]))
+    assert known is not None, f"xpo-contract: {origin} runs `{server} {argv[2]}`, which uvx {server}@latest does not publish"
+    unknown = sorted({a.split("=")[0] for a in argv[3:] if a.startswith("--")} - known)
+    assert not unknown, f"xpo-contract: {origin} passes {unknown} to `{server} {argv[2]}`, which publishes {sorted(known)}"
+    return argv
+
+with tempfile.TemporaryDirectory() as tmp:
+    t = pathlib.Path(tmp)
+    (t / "chart.py").write_text("import pandas as pd\ndf = pd.DataFrame({'a': [1]})\ndf.dropna(inplace=True)\n")
+    (t / "dashboard.html").write_text("<!doctype html><title>x</title>\n")
+    xpo = lambda *args: json.loads(subprocess.check_output([bin_path, *args, "--format", "json"], cwd=t, text=True))
+
+    plan = xpo("quest", "forecast demand and review chart", "--paths", "chart.py", "--paths", "dashboard.html")
+    companion = [s for s in plan["steps"] if s["mcp_server"] in schemas]
+    assert {s["mcp_server"] for s in companion} == {"xpd", "xpv"}, plan
+    for step in companion:
+        origin = f"quest step {step['order']}"
+        check_mcp(step["mcp_server"], step["mcp_tool"], step["mcp_arguments"], origin)
+        argv = check_command(step["tool"], step["command"], origin)
+        if step["tool"] == "xpv" and "--static-only" not in argv:
+            continue  # a rendered look needs headless Chrome; its flags are checked above
+        out = run(argv, cwd=t)
+        assert out.returncode in (0, 1), f"xpo-contract: {origin} `{step['command']}` exited {out.returncode}: {out.stderr[-400:]}"
+        report = json.loads(out.stdout)
+        expected = {"xpd": "strict_clean", "xpv": "defects"}[step["tool"]]
+        assert "schema_version" in report and expected in report, f"xpo-contract: {origin} JSON lacks {expected!r}: {sorted(report)}"
+
+    audited = xpo("audit", "chart.py", "--db", str(t / "absent.sqlite"))
+    nxt = audited["next"]
+    assert audited["xpd_check"]["ok"] and nxt and nxt["server"] == "xpd", audited
+    check_mcp(nxt["server"], nxt["tool"], nxt["arguments"], "audit next")
+
+    sidecar = t / "xpo.json"
+    subprocess.check_output([bin_path, "sidecar", "--out", str(sidecar)])
+    for entry in json.loads(sidecar.read_text())["entries"]:
+        found = run(["uvx", "xpd@latest", "find", entry["name"], "--index", str(sidecar), "--package", "xpo", "--format", "json"])
+        assert found.returncode == 0, f"xpo-contract: xpd find --index rejected the sidecar: {found.stderr[-400:]}"
+        names = {hit["name"] for hits in json.loads(found.stdout).values() for hit in hits}
+        assert entry["name"] in names, f"xpo-contract: xpd find --index cannot find sidecar entry {entry['name']!r}"
+PY
+'''
+
 [tasks.adapter-cases]
 description = "Replay integer series, overlapping folds and bounded pymoo evidence in an adapter environment"
 run = '''
