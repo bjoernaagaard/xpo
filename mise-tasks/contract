@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+#MISE description="Check the xpd and xpv commands, MCP arguments and sidecar that xpo emits against uvx xpd@latest and xpv@latest"
+set -euo pipefail
+BIN="${XPO_BIN:-${CARGO_TARGET_DIR:-target}/debug/xpo}"
+if [ ! -x "$BIN" ]; then
+  cargo build --quiet --bin xpo
+fi
+BIN=$(realpath "$BIN")
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+cd "$t"
+export MCP_CATALOG_PATH="$t/inspector-catalog.json" MCP_CLIENT_CONFIG_PATH="$t/inspector-client.json"
+printf "import pandas as pd\ndf = pd.DataFrame({'a': [1]})\ndf.dropna(inplace=True)\n" > chart.py
+printf '<!doctype html><title>x</title>\n' > dashboard.html
+inspect() { local server=$1; shift; mcp-inspector --cli -q --format json --cwd "$t" uvx "$server@latest" mcp "$@"; }
+
+# Published contracts: MCP inputSchemas and the CLI commands manifests.
+for server in xpd xpv; do inspect "$server" --method tools/list > "tools.$server.json"; done
+{ uvx xpd@latest commands; uvx xpv@latest commands --format json; } | jq -s '{
+  xpd: (.[0] | map(select(.name | split(" ") | length == 2) | {key: (.name | split(" ")[1]), value: [.arguments[] | select(.long) | "--" + .long]}) | from_entries),
+  xpv: (.[1].commands | map({key: .name, value: .flags}) | from_entries)}' > flags.json
+
+# Hand-offs xpo emits. A rendered xpv look needs headless Chrome, so it is checked but not called.
+"$BIN" quest "forecast demand and review chart" --paths chart.py --paths dashboard.html --format json | jq -c '.steps[]
+  | select(.mcp_server == "xpd" or .mcp_server == "xpv")
+  | {origin: "quest step \(.order)", server: .mcp_server, tool: .mcp_tool, arguments: .mcp_arguments, command,
+     live: (.mcp_tool != "look_inspect" or .mcp_arguments.static_only == true)}' > handoffs.jsonl
+jq -s -e 'map(.server) | unique == ["xpd", "xpv"]' handoffs.jsonl >/dev/null || { echo "xpo-contract: quest no longer hands off to both xpd and xpv" >&2; exit 1; }
+"$BIN" audit chart.py --db "$t/absent.sqlite" --format json | jq -c -e '
+  if .xpd_check.ok and .next.server == "xpd" then {origin: "audit next", server: .next.server, tool: .next.tool, arguments: .next.arguments, live: true}
+  else error("xpo-contract: audit did not run xpd and continue with an xpd tool: \(.xpd_check), \(.next)") end' >> handoffs.jsonl
+
+while IFS= read -r handoff <&3; do
+  origin=$(jq -r .origin <<<"$handoff"); server=$(jq -r .server <<<"$handoff"); tool=$(jq -r .tool <<<"$handoff")
+  # The published servers ignore unknown arguments, so the schema forbids them.
+  jq -e --arg tool "$tool" --arg origin "$origin" --arg server "$server" '
+    (.result.tools[] | select(.name == $tool) | .inputSchema + {additionalProperties: false})
+    // error("xpo-contract: \($origin) names \($server) MCP tool \($tool), which uvx \($server)@latest does not list")' "tools.$server.json" > schema.json
+  jq .arguments <<<"$handoff" > arguments.json
+  jsonschema validate schema.json arguments.json >/dev/null 2>&1 || { echo "xpo-contract: $origin $server.$tool arguments break its published inputSchema" >&2; jsonschema validate schema.json arguments.json >&2 || true; exit 1; }
+  if [ "$(jq .live <<<"$handoff")" = true ]; then
+    inspect "$server" --method tools/call --tool-name "$tool" --tool-args-json "$(cat arguments.json)" > result.json \
+      || { echo "xpo-contract: $origin $server.$tool call was refused" >&2; exit 1; }
+    jq -e --arg tool "$tool" --arg origin "$origin" '
+      ({audit: ["schema_version", "strict_clean"], look_inspect: ["schema_version", "defects"], check: ["issues"]}[$tool] // []) as $keys
+      | if .result.isError == false and (.result.structuredContent | type == "object") and ($keys - (.result.structuredContent | keys) == []) then true
+        else error("xpo-contract: \($origin) \($tool) call failed or lacks \($keys): \(.result)") end' result.json >/dev/null
+  fi
+  command=$(jq -r '.command // empty' <<<"$handoff")
+  [ -n "$command" ] || continue
+  # Split the emitted command without a shell, then run only the trusted launcher with checked arguments.
+  printf '%s' "$command" | xargs printf '%s\0' > argv.bin
+  argv=()
+  while IFS= read -r -d '' arg; do argv+=("$arg"); done < argv.bin
+  [ "${argv[0]:-} ${argv[1]:-}" = "uvx $server@latest" ] || { echo "xpo-contract: $origin command does not launch uvx $server@latest: $command" >&2; exit 1; }
+  jq -e -n --slurpfile flags flags.json --arg server "$server" --arg origin "$origin" '
+    $ARGS.positional[0] as $sub | $flags[0][$server][$sub] as $known
+    | if $known == null then error("xpo-contract: \($origin) runs `\($server) \($sub)`, which uvx \($server)@latest does not publish") else
+      ($ARGS.positional[1:] | map(select(startswith("--")) | split("=")[0]) - $known) as $unknown
+      | if $unknown == [] then true else error("xpo-contract: \($origin) passes \($unknown) to `\($server) \($sub)`, which publishes \($known)") end end' \
+    --args -- "${argv[@]:2}" >/dev/null
+  [ "$(jq .live <<<"$handoff")" = true ] || continue
+  rc=0; uvx "$server@latest" "${argv[@]:2}" > report.json || rc=$?
+  [ "$rc" -le 1 ] || { echo "xpo-contract: $origin \`$command\` exited $rc" >&2; exit 1; }
+  key=strict_clean; [ "$server" = xpd ] || key=defects
+  jq -e --arg key "$key" --arg origin "$origin" '
+    if has("schema_version") and has($key) then true else error("xpo-contract: \($origin) JSON lacks \($key): \(keys)") end' report.json >/dev/null
+done 3< handoffs.jsonl
+
+# xpd find reads the sidecar xpo exports, including its schema_version.
+"$BIN" sidecar --out "$t/xpo.json" >/dev/null
+while IFS= read -r name <&3; do
+  uvx xpd@latest find "$name" --index "$t/xpo.json" --package xpo --format json > found.json || { echo "xpo-contract: xpd find --index rejected the sidecar" >&2; exit 1; }
+  jq -e --arg name "$name" 'if [.[][] | .name] | index($name) then true else error("xpo-contract: xpd find --index cannot find sidecar entry \($name)") end' found.json >/dev/null
+done 3< <(jq -r '.entries[].name' "$t/xpo.json")

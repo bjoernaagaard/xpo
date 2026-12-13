@@ -1,0 +1,339 @@
+#!/usr/bin/env bash
+#MISE description="Run real CLI, catalog, sidecar, provider, ledger, and MCP smoke checks"
+set -euo pipefail
+BIN="${XPO_BIN:-${CARGO_TARGET_DIR:-target}/debug/xpo}"
+if [ ! -x "$BIN" ]; then
+  cargo build --quiet --bin xpo
+fi
+"$BIN" commands --format json >/dev/null
+"$BIN" catalog --format json >/dev/null
+"$BIN" sidecar >/dev/null
+python3 - "$BIN" <<'PY'
+import json, pathlib, subprocess, sys, tempfile
+
+bin_path = sys.argv[1]
+with tempfile.TemporaryDirectory() as tmp:
+    t = pathlib.Path(tmp)
+    db = t / "ledger.sqlite"
+    sample = t / "forecast.py"
+    sample.write_text("df['lag'] = df['y'].shift(-1)\n")
+
+    facts = t/"series.json"
+    facts.write_text(json.dumps({"series":[{"unique_id":"wd_b","unsupported_periods":[365.0]}],"varying_columns":["weather"]}))
+    panel=t/"panel.py"
+    panel.write_text("model.fit(train, static_features=[])\nmodel.predict(h=7)\n")
+    evidence_db=t/"evidence.sqlite"
+    def evidence(*args):
+        return subprocess.run([bin_path,"workflow",*args,"--db",str(evidence_db),"--format","json"],text=True,capture_output=True)
+    run=evidence("start","time-series",str(panel),"--series-facts",str(facts))
+    assert run.returncode==0, run.stderr
+    state=json.loads(run.stdout)
+    assert any("weather" in q["prompt"] for q in state["open_questions"])
+    qid="wd_b/length-and-history"
+    assert any(q["id"]==qid and q["requires_na"] for q in state["open_questions"])
+    for value in ("pass","accepted"):
+        refused=evidence("answer",state["run_id"],qid,value)
+        assert refused.returncode and "requires na" in refused.stderr
+    assert "requires na" in evidence("finish",state["run_id"]).stderr
+    assert evidence("answer",state["run_id"],qid,"na").returncode==0
+    prov = json.loads(subprocess.check_output([bin_path, "provider", "check", "--db", str(db), "--format", "json"], text=True))
+    assert prov["ok"] is True
+
+    surv = json.loads(subprocess.check_output([bin_path, "workflow", "survey", "time-series", str(sample), "--format", "json"], text=True))
+    assert any(f["kind"] == "future-shift-leakage" for f in surv["findings"]), surv
+
+    started = json.loads(subprocess.check_output([bin_path, "workflow", "start", "time-series", str(sample), "--db", str(db), "--format", "json"], text=True))
+    run_id = started["run_id"]
+    first_q = started["open_questions"][0]["id"]
+    answered = json.loads(subprocess.check_output([bin_path, "workflow", "answer", run_id, first_q, "verified in smoke", "--db", str(db), "--format", "json"], text=True))
+    assert first_q in answered["answers"]
+    finished = json.loads(subprocess.check_output([bin_path, "workflow", "finish", run_id, "--force", "--db", str(db), "--format", "json"], text=True))
+    assert finished["status"] == "finished"
+
+    import os, shlex, shutil
+    def launch_env(name, exclude, shims):
+        shim_dir = t / name
+        shim_dir.mkdir()
+        for shim, target in shims.items():
+            (shim_dir / shim).symlink_to(target)
+        kept = [d for d in os.environ.get("PATH", "").split(os.pathsep) if d and not any(shutil.which(x, path=d) for x in exclude)]
+        env = {k: v for k, v in os.environ.items() if k != "XPD_BIN"}
+        env["PATH"] = os.pathsep.join([str(shim_dir), *kept])
+        return env
+    uvx = shutil.which("uvx")
+    assert uvx, "xpo-smoke: the companion xpd launch needs uvx on PATH"
+    uvx_only = launch_env("uvx-only", ["xpd", "uvx"], {"uvx": uvx})
+    assert shutil.which("xpd", path=uvx_only["PATH"]) is None and shutil.which("uvx", path=uvx_only["PATH"])
+    scanner_path = subprocess.check_output([uvx, "--from", "xpd@latest", "which", "xpd"], text=True).strip()
+    stale_only = launch_env("stale-only", ["xpd", "uvx"], {"xpd": scanner_path})
+    assert shutil.which("uvx", path=stale_only["PATH"]) is None and shutil.which("xpd", path=stale_only["PATH"])
+    def audit(path, scanner=None, env=uvx_only):
+        env = dict(env)
+        if scanner:
+            env["XPD_BIN"] = scanner
+        return json.loads(subprocess.check_output([bin_path,"audit",str(path),"--db",str(t/"absent.sqlite"),"--format","json"],env=env))
+
+    cases = t / "inputs"
+    cases.mkdir()
+    source = cases / "two words.py"
+    source.write_text("train_test_split(X, y, shuffle = False)\nwrap(train_test_split(X, y, shuffle=True))\nprint('KFold(shuffle=True)')\nseries.rolling(3, None, True)\ndf.fillna(value = 0)\ndf.drop_duplicates( )\n")
+    (cases / "invalid.py").write_bytes(bytes([255]))
+    mixed = audit(cases)
+    assert mixed["coverage"]["attempted"] == 2 and mixed["coverage"]["processed"] == 1, mixed
+    assert len(mixed["coverage"]["skipped"]) == 1 and not mixed["clean"]
+    assert all(w["files_scanned"] == 1 for w in mixed["workflows"])
+    assert audit(t/"missing.py")["coverage"]["skipped"]
+    assert not (t/"absent.sqlite").exists()
+    findings = [(f["kind"],f["location"].split(":")[-1]) for w in mixed["workflows"] for f in w["findings"]]
+    assert [line for kind,line in findings if kind=="random-temporal-split"] == ["2"], findings
+    assert ("centered-rolling-leakage","4") in findings and ("sentinel-or-zero-imputation","5") in findings and ("unscoped-drop-duplicates","6") in findings
+    split_case = t / "splits.py"
+    split_case.write_text("def group(X,y):\n    train_test_split(X,y,random_state=1)\n    cross_val_score(m,X,y,cv=GroupKFold(3))\n    cross_val_score(m,Z,y,cv=GroupKFold(3))\ndef time(X,y):\n    cv=TimeSeriesSplit()\n    train_test_split(X,y,random_state=1)\n    cross_val_score(m,X,y,cv=cv)\n    cv.split(X,y)\ndef other(X,y):\n    train_test_split(X,y,shuffle=False)\n    cross_val_score(m,X,y,cv=TimeSeriesSplit())\n")
+    mismatches = [f["location"].split(":")[-1] for w in audit(split_case)["workflows"] for f in w["findings"] if f["kind"]=="split-mismatch"]
+    assert mismatches == ["3","8","9"], mismatches
+    for scanner in [str(t/"absent"),"echo","true",shutil.which("echo"),shutil.which("true")]:
+        failed = audit(source,scanner)
+        assert not failed["xpd_check"]["ok"] and failed["xpd_check"]["error"] and not failed["clean"]
+    stale = audit(source, env=stale_only)
+    assert not stale["xpd_check"]["ok"] and "uvx" in stale["xpd_check"]["error"] and not stale["clean"], stale
+    assert stale["coverage"]["processed"] == 1 and any(w["findings"] for w in stale["workflows"]), stale
+    assert not audit(source, "xpd", stale_only)["xpd_check"]["ok"]
+    chosen = audit(source, scanner_path, stale_only)["xpd_check"]
+    assert chosen["ok"] and chosen["binary"] == scanner_path and chosen["binary_args"] == [], chosen
+    for paths in [[], ["a plot.ts","b.ts"], ["a plot.ts","b.ts","b.ts"]]:
+        plan = json.loads(subprocess.check_output([bin_path,"quest","review chart","--format","json",*[a for path in paths for a in ("--paths",path)]]))
+        assert [s["mcp_tool"] for s in plan["steps"]] == ["look_inspect"]*len(set(paths)), plan
+        assert all(shlex.split(s["command"])[:3] == ["uvx","xpv@latest","look"] for s in plan["steps"]), plan
+        assert [shlex.split(s["command"])[3] for s in plan["steps"]] == list(dict.fromkeys(paths))
+        assert [s["mcp_arguments"]["target"] for s in plan["steps"]] == list(dict.fromkeys(paths))
+    steps=json.loads(subprocess.check_output([bin_path,"quest","review chart","--paths","a plot.ts","--format","json"]))["steps"]
+    assert steps[0]["mcp_arguments"]["static_only"] and "--static-only" in shlex.split(steps[0]["command"])
+    routed=json.loads(subprocess.check_output([bin_path,"quest","forecast demand and review chart","--paths","chart.py","--format","json"]))["steps"]
+    assert {s["tool"] for s in routed} == {"xpd","xpo","xpv"}, routed
+    assert all(shlex.split(s["command"])[:2] == ["uvx", s["tool"] + "@latest"] for s in routed), routed
+    bad = t / "bad.py"
+    bad.write_text("import pandas as pd\ndf = pd.DataFrame({'a':[1,2],'k':[1,2]})\nother = df.copy()\nfor i,row in df.iterrows():\n    df['a'][i] = row['a'] * 2\ndf.dropna(inplace=True)\nm = pd.merge(df, other, on='k')\nout = pd.DataFrame()\nfor f in ['x.csv']:\n    out = pd.concat([out,pd.read_csv(f)])\n")
+    report = audit(bad)
+    assert report["xpd_check"]["ok"] and report["xpd_check"]["findings_count"] == 5, report
+    assert report["xpd_check"]["binary"] == "uvx" and report["xpd_check"]["binary_args"] == ["xpd@latest"], report
+    assert not report["clean"] and len(report["xpd_check"]["issues"])==5
+    plain = t / "plain.py"
+    plain.write_text("value = 1\n")
+    assert audit(plain)["clean"]
+
+    assert report["next"]["tool"] == "check"
+    assert audit(plain)["next"] is None
+    assert mixed["next"]["tool"] == "audit_project"
+    runs = t/"actions.sqlite"
+    def workflow(*args):
+        return json.loads(subprocess.check_output([bin_path,"workflow",*args,"--db",str(runs),"--format","json"]))
+    def continuation():
+        return json.loads(subprocess.check_output([bin_path,"audit",str(plain),"--db",str(runs),"--format","json"],env=uvx_only))["next"]
+    active=workflow("start","data-prep",str(plain))
+    step=continuation()
+    assert step["tool"]=="workflow_answer" and step["arguments"]["run_id"]==active["run_id"]
+    for question in active["open_questions"]:
+        workflow("answer",active["run_id"],question["id"],"verified on fixture")
+    assert continuation()["tool"]=="workflow_finish"
+    workflow("finish",active["run_id"])
+    assert continuation() is None
+
+    meta = {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientInfo": {"name": "xpo-smoke", "version": "1.0"},
+        "io.modelcontextprotocol/clientCapabilities": {
+            "elicitation": {"form": {}},
+            "extensions": {"io.modelcontextprotocol/tasks": {}},
+        },
+    }
+    def call_2026(proc, req_id, method, params=None):
+        p = dict(params or {})
+        p["_meta"] = meta
+        proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": req_id, "method": method, "params": p}) + "\n")
+        proc.stdin.flush()
+        while True:
+            line = proc.stdout.readline()
+            assert line, f"unexpected EOF waiting for id={req_id} ({method})"
+            msg = json.loads(line)
+            if msg.get("id") == req_id:
+                return msg
+
+    mcp_proc = subprocess.Popen(
+        [bin_path, "mcp", "--root", str(t)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=uvx_only,
+    )
+    try:
+        disc = call_2026(mcp_proc, 1, "server/discover")
+        assert "2026-07-28" in disc["result"]["supportedVersions"], disc
+        exts = disc["result"]["capabilities"]["extensions"]
+        assert "io.modelcontextprotocol/tasks" in exts and "io.modelcontextprotocol/skills" not in exts, exts
+        instr = disc["result"].get("instructions", "")
+        assert "skill://" not in instr and "SKILL.md" not in instr, instr
+
+        tools_res = call_2026(mcp_proc, 2, "tools/list")["result"]["tools"]
+        tool_names = {tool["name"] for tool in tools_res}
+        expected_tools = {
+            "workflow_survey", "audit_project", "quest_plan", "workflow_catalog",
+            "workflow_start", "workflow_status", "workflow_answer", "workflow_finish",
+            "provider_check", "sidecar",
+        }
+
+        # CLI-to-MCP parity gate: every CLI command (and subcommand) needs an MCP tool.
+        cli_only = {"commands", "mcp", "help"}
+        cli_to_mcp = {
+            "audit": "audit_project", "quest": "quest_plan", "catalog": "workflow_catalog",
+            "sidecar": "sidecar",
+        }
+        cli_groups = {"workflow", "provider"}  # subcommand <sub> maps to tool <group>_<sub>
+        manifest = json.loads(subprocess.check_output([bin_path, "commands", "--format", "json"], text=True))
+        assert all(shlex.split(entry["example"])[:3] == ["uvx", "xpo@latest", entry["name"]] for entry in manifest["commands"]), manifest
+        required_tools = set()
+        for entry in manifest["commands"]:
+            name = entry["name"]
+            if name in cli_only:
+                continue
+            if name in cli_groups:
+                help_text = subprocess.check_output([bin_path, name, "--help"], text=True)
+                section = help_text.split("Commands:", 1)[1].split("\n\n", 1)[0]
+                subs = [line.split()[0] for line in section.splitlines() if line.strip()]
+                required_tools |= {f"{name}_{sub}" for sub in subs if sub not in cli_only}
+            elif name in cli_to_mcp:
+                required_tools.add(cli_to_mcp[name])
+            else:
+                raise AssertionError(f"xpo-smoke: CLI command '{name}' has no MCP mapping in cli_to_mcp")
+        missing_tools = sorted(required_tools - tool_names)
+        assert not missing_tools, f"xpo-smoke: CLI commands without MCP tools: {missing_tools}"
+        assert expected_tools == tool_names, tool_names
+        assert all("outputSchema" in tool for tool in tools_res)
+
+        surv_mcp = call_2026(mcp_proc, 3, "tools/call", {"name": "workflow_survey", "arguments": {"workflow": "time-series", "paths": ["forecast.py"]}})
+        assert any(f["kind"] == "future-shift-leakage" for f in surv_mcp["result"]["structuredContent"]["findings"])
+
+        measured=call_2026(mcp_proc, 77, "tools/call", {"name":"workflow_survey","arguments":{"workflow":"time-series","paths":["panel.py"],"series_facts":"series.json"}})
+        assert any(q["id"]==qid and q["requires_na"] for q in measured["result"]["structuredContent"]["open_questions"])
+        escape_mcp = call_2026(mcp_proc, 4, "tools/call", {"name": "workflow_survey", "arguments": {"workflow": "time-series", "paths": ["../escape.py"]}})
+        assert escape_mcp["result"]["isError"] is True, escape_mcp
+
+        started_mcp = call_2026(mcp_proc, 5, "tools/call", {"name": "workflow_start", "arguments": {"workflow": "time-series", "paths": ["forecast.py"], "db": "mcp.sqlite"}})
+        mcp_run_id = started_mcp["result"]["structuredContent"]["run_id"]
+        mcp_qid = started_mcp["result"]["structuredContent"]["open_questions"][0]["id"]
+
+        elicit_req = call_2026(mcp_proc, 6, "tools/call", {"name": "workflow_answer", "arguments": {"run_id": mcp_run_id, "question_id": mcp_qid, "db": "mcp.sqlite"}})
+        assert elicit_req["result"]["resultType"] == "input_required", elicit_req
+        elicit_key = next(iter(elicit_req["result"]["inputRequests"].keys()))
+        answered_mcp = call_2026(mcp_proc, 7, "tools/call", {
+            "name": "workflow_answer",
+            "arguments": {"run_id": mcp_run_id, "question_id": mcp_qid, "db": "mcp.sqlite"},
+            "inputResponses": {elicit_key: {"action": "accept", "content": {"reason": "verified via MRTR elicitation"}}},
+        })
+        assert mcp_qid in answered_mcp["result"]["structuredContent"]["answers"], answered_mcp
+
+        status_mcp = call_2026(mcp_proc, 8, "tools/call", {"name": "workflow_status", "arguments": {"db": "mcp.sqlite"}})
+        assert any(r["run_id"] == mcp_run_id for r in status_mcp["result"]["structuredContent"]["runs"])
+
+        finished_mcp = call_2026(mcp_proc, 9, "tools/call", {"name": "workflow_finish", "arguments": {"run_id": mcp_run_id, "force": True, "db": "mcp.sqlite"}})
+        assert finished_mcp["result"]["structuredContent"]["status"] == "finished"
+
+        prov_mcp = call_2026(mcp_proc, 10, "tools/call", {"name": "provider_check", "arguments": {"db": "mcp.sqlite"}})
+        assert prov_mcp["result"]["structuredContent"]["ok"] is True
+
+        bg_start = call_2026(mcp_proc, 11, "tools/call", {"name": "audit_project", "arguments": {"paths": ["forecast.py"], "db": "mcp.sqlite", "background": True}})
+        assert bg_start["result"]["resultType"] == "task", bg_start
+        task_id = bg_start["result"].get("taskId") or bg_start["result"]["task"]["taskId"]
+        import time
+        for poll in range(50):
+            tresp = call_2026(mcp_proc, 100 + poll, "tasks/get", {"taskId": task_id})["result"]
+            tstate = tresp.get("task", tresp)
+            if tstate["status"] in ("completed", "failed", "cancelled"):
+                assert tstate["status"] == "completed", tstate
+                break
+            time.sleep(0.05)
+
+        assert tstate["status"]=="completed", tstate
+        background=tstate["result"]["structuredContent"]
+        direct=call_2026(mcp_proc, 501, "tools/call", {"name":"audit_project","arguments":{"paths":["forecast.py"],"db":"mcp.sqlite"}})["result"]["structuredContent"]
+        assert background==direct and direct["next"] and not direct["clean"]
+        static=call_2026(mcp_proc,502,"tools/call",{"name":"audit_project","arguments":{"paths":["bad.py"],"db":"mcp.sqlite"}})["result"]["structuredContent"]
+        assert static["xpd_check"]["ok"] and static["xpd_check"]["findings_count"]==5 and static["next"]["tool"]=="check", static
+        assert static["xpd_check"]["binary"]=="uvx" and static["xpd_check"]["binary_args"]==["xpd@latest"], static
+        quest_mcp = call_2026(mcp_proc, 12, "tools/call", {"name": "quest_plan", "arguments": {"goal": "forecast demand and review chart", "paths": ["forecast.py"]}})
+        q_steps = quest_mcp["result"]["structuredContent"]["steps"]
+        assert any(s["mcp_server"] == "xpd" and s["mcp_tool"] == "audit" for s in q_steps), q_steps
+        assert any(s["mcp_server"] == "xpv" and s["mcp_tool"] == "look_inspect" for s in q_steps), q_steps
+
+        res_list = call_2026(mcp_proc, 14, "resources/list")["result"]["resources"]
+        assert any(r["uri"] == "xpo://workflows" for r in res_list)
+        assert not any(r["uri"].startswith("skill://") for r in res_list), res_list
+        pb_doc = call_2026(mcp_proc, 15, "resources/read", {"uri": "xpo://playbooks/modeling"})["result"]["contents"][0]["text"]
+        assert len(pb_doc) > 100
+
+        prompts = call_2026(mcp_proc, 16, "prompts/list")["result"]["prompts"]
+        assert len(prompts) >= 4
+        pget = call_2026(mcp_proc, 17, "prompts/get", {"name": "run_workflow", "arguments": {"workflow": "time-series"}})["result"]
+        assert "time-series" in pget["messages"][0]["content"]["text"]
+
+        sidecar_mcp = call_2026(mcp_proc, 19, "tools/call", {"name": "sidecar", "arguments": {}})["result"]
+        sidecar_out = sidecar_mcp["structuredContent"]
+        sidecar_file = t / ".xpd" / "indexes" / "xpo.json"
+        assert sidecar_out["entries"] >= 1 and sidecar_out["output"] == str(sidecar_file.resolve()), sidecar_out
+        assert len(json.loads(sidecar_file.read_text())["entries"]) == sidecar_out["entries"]
+        sidecar_escape = call_2026(mcp_proc, 20, "tools/call", {"name": "sidecar", "arguments": {"out": "../escape.json"}})
+        assert sidecar_escape["result"]["isError"] is True, sidecar_escape
+
+        comp = call_2026(mcp_proc, 18, "completion/complete", {"ref": {"type": "ref/prompt", "name": "run_workflow"}, "argument": {"name": "workflow", "value": "time"}})["result"]
+        assert "time-series" in comp["completion"]["values"], comp
+    finally:
+        mcp_proc.stdin.close()
+        mcp_proc.wait(timeout=5)
+
+    # Legacy 2025-11-25 initialize compatibility check
+    legacy_reqs = "\n".join([
+        json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "legacy", "version": "1.0"}}}),
+        json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}),
+    ]) + "\n"
+    legacy_lines = [json.loads(l) for l in subprocess.check_output([bin_path, "mcp", "--root", str(t)], input=legacy_reqs, text=True).splitlines() if l.strip()]
+    assert legacy_lines[0]["result"]["protocolVersion"] == "2025-11-25", legacy_lines
+    assert len(legacy_lines[1]["result"]["tools"]) == 10
+
+    # Opt-in Streamable HTTP + Bearer auth check
+    import os, socket, urllib.error, urllib.request
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    http_env = dict(os.environ, XPO_MCP_AUTH_TOKEN="smoke-secret")
+    http_proc = subprocess.Popen([bin_path, "mcp", "--root", str(t), "--transport", "http", "--host", "127.0.0.1", "--port", str(port)], env=http_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        url = f"http://127.0.0.1:{port}/mcp"
+        payload = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": {"_meta": meta}}).encode()
+        ready = False
+        for _ in range(40):
+            try:
+                urllib.request.urlopen(urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}))
+                break
+            except urllib.error.HTTPError as e:
+                assert e.code == 401
+                ready = True
+                break
+            except Exception:
+                time.sleep(0.05)
+        assert ready, "HTTP server did not reject unauthenticated request with 401"
+        req = urllib.request.Request(url, data=payload, headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "Authorization": "Bearer smoke-secret",
+            "MCP-Protocol-Version": "2026-07-28",
+            "Mcp-Method": "server/discover",
+        })
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            assert resp.status == 200
+            body = resp.read().decode()
+            assert "2026-07-28" in body, body
+    finally:
+        http_proc.terminate()
+        http_proc.wait(timeout=5)
+PY

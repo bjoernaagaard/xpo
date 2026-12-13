@@ -17,7 +17,7 @@ steps {
     glob = py_sources
     check = new CommandSpec {
       command = new Command { argv = List("ty", "check", "py") }
-      effect = "write"
+      effect = "read"
     }
   }
   ["jactionlint"] {
