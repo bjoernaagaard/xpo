@@ -210,6 +210,23 @@ with tempfile.TemporaryDirectory() as tmp:
         assert expected_tools == tool_names, tool_names
         assert all("outputSchema" in tool for tool in tools_res)
 
+        for name in ("workflow_survey", "workflow_start"):
+            schema = next(t["inputSchema"] for t in tools_res if t["name"] == name)
+            req_fields = schema.get("required", [])
+            assert "workflow" in req_fields and "paths" not in req_fields, (name, req_fields)
+            paths_desc = schema["properties"]["paths"].get("description", "")
+            facts_desc = schema["properties"]["series_facts"].get("description", "")
+            assert "Python files" in paths_desc, (name, paths_desc)
+            assert "series_facts.py" in facts_desc and "Python files" not in facts_desc, (name, facts_desc)
+
+        default_paths_surv = call_2026(mcp_proc, 23, "tools/call", {"name": "workflow_survey", "arguments": {"workflow": "time-series"}})
+        assert not default_paths_surv["result"].get("isError"), default_paths_surv
+        assert default_paths_surv["result"]["structuredContent"]["workflow"] == "time-series", default_paths_surv
+
+        styled_cmd = subprocess.check_output([bin_path, "commands", "--format", "text"], env=dict(os.environ, CLICOLOR_FORCE="1"), text=True)
+        first_cmd_line = styled_cmd.splitlines()[0]
+        assert "\x1b[" in first_cmd_line and "\x1b[0m" in first_cmd_line, repr(first_cmd_line)
+
         surv_mcp = call_2026(mcp_proc, 3, "tools/call", {"name": "workflow_survey", "arguments": {"workflow": "time-series", "paths": ["forecast.py"]}})
         assert any(f["kind"] == "future-shift-leakage" for f in surv_mcp["result"]["structuredContent"]["findings"])
 
