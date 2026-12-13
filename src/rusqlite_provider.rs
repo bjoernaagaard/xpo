@@ -36,7 +36,7 @@ use duroxide::providers::{
 };
 use duroxide::{Event, EventKind};
 use percent_encoding::percent_decode_str;
-use rusqlite::types::{FromSql, FromSqlError, ToSql, ToSqlOutput, Value, ValueRef};
+use rusqlite::types::{FromSql, FromSqlError, ToSql, Value, ValueRef};
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use sha2::{Digest, Sha384};
 use tracing::debug;
@@ -252,31 +252,31 @@ impl Row {
     }
 }
 
-/// A statement with its bound values, run against one connection.
-#[derive(Debug)]
-struct Query {
+/// A statement with the values it binds, run against one connection.
+struct Query<'a> {
     sql: String,
-    values: Vec<Value>,
+    values: Vec<Box<dyn ToSql + 'a>>,
 }
 
-fn query(sql: &str) -> Query {
+impl fmt::Debug for Query<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Query")
+            .field("sql", &self.sql)
+            .field("values", &self.values.len())
+            .finish()
+    }
+}
+
+fn query<'a>(sql: &str) -> Query<'a> {
     Query {
         sql: sql.to_owned(),
         values: Vec::new(),
     }
 }
 
-fn owned_value<V: ToSql>(value: &V) -> Value {
-    match value.to_sql() {
-        Ok(ToSqlOutput::Borrowed(borrowed)) => Value::try_from(borrowed).unwrap_or(Value::Null),
-        Ok(ToSqlOutput::Owned(owned)) => owned,
-        _ => Value::Null,
-    }
-}
-
-impl Query {
-    fn bind<V: ToSql>(mut self, value: V) -> Self {
-        self.values.push(owned_value(&value));
+impl<'a> Query<'a> {
+    fn bind<V: ToSql + 'a>(mut self, value: V) -> Self {
+        self.values.push(Box::new(value));
         self
     }
 
@@ -286,7 +286,7 @@ impl Query {
     ) -> Result<rusqlite::Statement<'conn>, DbError> {
         let mut statement = conn.prepare(&self.sql)?;
         for (offset, value) in self.values.iter().enumerate() {
-            statement.raw_bind_parameter(offset + 1, value)?;
+            statement.raw_bind_parameter(offset + 1, &**value)?;
         }
         Ok(statement)
     }
@@ -339,8 +339,8 @@ impl Query {
 
 /// A query whose rows decode into `T`, a tuple of columns.
 #[derive(Debug)]
-struct QueryAs<T> {
-    query: Query,
+struct QueryAs<'a, T> {
+    query: Query<'a>,
     row: PhantomData<T>,
 }
 
@@ -361,15 +361,15 @@ impl<A: FromSql, B: FromSql> FromRow for (A, B) {
     }
 }
 
-fn query_as<T: FromRow>(sql: &str) -> QueryAs<T> {
+fn query_as<'a, T: FromRow>(sql: &str) -> QueryAs<'a, T> {
     QueryAs {
         query: query(sql),
         row: PhantomData,
     }
 }
 
-impl<T: FromRow> QueryAs<T> {
-    fn bind<V: ToSql>(mut self, value: V) -> Self {
+impl<'a, T: FromRow> QueryAs<'a, T> {
+    fn bind<V: ToSql + 'a>(mut self, value: V) -> Self {
         self.query = self.query.bind(value);
         self
     }
@@ -393,20 +393,20 @@ impl<T: FromRow> QueryAs<T> {
 
 /// A query whose rows decode into the single value `T` of their first column.
 #[derive(Debug)]
-struct QueryScalar<T> {
-    query: Query,
+struct QueryScalar<'a, T> {
+    query: Query<'a>,
     value: PhantomData<T>,
 }
 
-fn query_scalar<T: FromSql>(sql: &str) -> QueryScalar<T> {
+fn query_scalar<'a, T: FromSql>(sql: &str) -> QueryScalar<'a, T> {
     QueryScalar {
         query: query(sql),
         value: PhantomData,
     }
 }
 
-impl<T: FromSql> QueryScalar<T> {
-    fn bind<V: ToSql>(mut self, value: V) -> Self {
+impl<'a, T: FromSql> QueryScalar<'a, T> {
+    fn bind<V: ToSql + 'a>(mut self, value: V) -> Self {
         self.query = self.query.bind(value);
         self
     }

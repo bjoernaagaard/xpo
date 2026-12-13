@@ -371,8 +371,7 @@ pub(crate) fn complete(
         (Reference::Resource(_), "run_id") => default_db_path(policy)
             .ok()
             .and_then(|db| list_runs(&db, None).ok())
-            .map(|runs| runs.into_iter().map(|r| r.run_id).collect())
-            .unwrap_or_default(),
+            .map_or_default(|runs| runs.into_iter().map(|r| r.run_id).collect()),
         (_, "question_id") => {
             let wf_filter = request
                 .context
