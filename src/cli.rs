@@ -318,9 +318,8 @@ fn handle_commands(args: &CommandsArgs) -> Result<()> {
     });
     emit_output(&payload, args.format, || {
         let bold = Style::new().bold().fg_color(Some(AnsiColor::Cyan.into()));
-        let reset = Style::new();
         let mut lines = vec![format!(
-            "{bold}xpo {}{reset} — durable Duroxide analysis orchestrator",
+            "{bold}xpo {}{bold:#} — durable Duroxide analysis orchestrator",
             env!("CARGO_PKG_VERSION")
         )];
         for spec in COMMAND_SPECS {

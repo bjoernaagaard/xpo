@@ -40,10 +40,11 @@ const ANSWER_ELICIT_KEY: &str = "workflow_answer_reason";
 struct WorkflowSurveyInput {
     /// Domain workflow slug (`data-prep`, `time-series`, `feature-engineering`, `modeling`, `math-opt`, `dspy`).
     workflow: WorkflowKind,
+    /// Optional project-local JSON output of `py/series_facts.py`.
+    #[serde(default)]
+    series_facts: Option<String>,
     /// Python files or directories inside the project root (defaults to `.`).
     #[serde(default)]
-    /// Optional project-local JSON output of `py/series_facts.py`.
-    series_facts: Option<String>,
     paths: Vec<String>,
 }
 
@@ -103,10 +104,11 @@ struct WorkflowCatalogOutput {
 struct WorkflowStartInput {
     /// Domain workflow slug to initialize in the durable Duroxide ledger.
     workflow: WorkflowKind,
+    /// Optional project-local JSON output of `py/series_facts.py`.
+    #[serde(default)]
+    series_facts: Option<String>,
     /// Python files or directories inside the project root (defaults to `.`).
     #[serde(default)]
-    /// Optional project-local JSON output of `py/series_facts.py`.
-    series_facts: Option<String>,
     paths: Vec<String>,
     /// SQLite ledger database path inside the project root (default `.xpo/ledger.sqlite`).
     #[serde(default)]
@@ -783,3 +785,7 @@ impl MethodNotFoundExt for McpError {
         Self::new(rmcp::model::ErrorCode::METHOD_NOT_FOUND, msg, None)
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/mcp_schema.rs"]
+mod schema_tests;

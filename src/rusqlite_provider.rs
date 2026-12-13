@@ -283,8 +283,8 @@ impl<'a> Query<'a> {
     fn prepared<'conn>(
         &self,
         conn: &'conn Connection,
-    ) -> Result<rusqlite::Statement<'conn>, DbError> {
-        let mut statement = conn.prepare(&self.sql)?;
+    ) -> Result<rusqlite::CachedStatement<'conn>, DbError> {
+        let mut statement = conn.prepare_cached(&self.sql)?;
         for (offset, value) in self.values.iter().enumerate() {
             statement.raw_bind_parameter(offset + 1, &**value)?;
         }
@@ -490,6 +490,7 @@ impl Location {
                 conn
             }
         };
+        conn.set_prepared_statement_cache_capacity(256);
         query(&format!("PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")).execute(&conn)?;
         query("PRAGMA foreign_keys = ON").execute(&conn)?;
         Ok(conn)
@@ -3987,3 +3988,7 @@ impl ProviderAdmin for RusqliteProvider {
         .await
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/statement_cache.rs"]
+mod statement_cache_tests;
