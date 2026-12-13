@@ -35,8 +35,8 @@ jobs:
           mise env --dotenv >> "$GITHUB_ENV"
       - name: Resolve the published xpd scanner that audits launch
         run: uvx xpd@latest --version
-      - name: Run lefthook CI suite
-        run: lefthook run ci --all-files --force --no-auto-install
+      - name: Run hk CI suite
+        run: hk check --all --profile ci --no-fail-fast --github-annotations
       - name: Build and smoke-test release binary
         run: |
           cargo build --release --bin xpo
