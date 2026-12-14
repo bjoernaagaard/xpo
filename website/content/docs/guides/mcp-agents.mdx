@@ -29,7 +29,7 @@ description: Connect agents to xpo mcp with SEP-2663 background tasks, SEP-2322 
 ```sh
 XPO_MCP_AUTH_TOKEN="replace-with-secret" \
 XPO_MCP_ALLOWED_HOSTS="xpo.internal.example" \
-xpo mcp --root . --transport http --host 0.0.0.0 --port 8000
+uvx xpo@latest mcp --root . --transport http --host 0.0.0.0 --port 8000
 ```
 
 See all 10 tools, 4 static resources, 3 templates, and 4 prompts in the [MCP Server reference](/reference/mcp/).
