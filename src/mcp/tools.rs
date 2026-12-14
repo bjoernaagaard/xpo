@@ -3,17 +3,18 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context as _, Result};
 use duroxide::providers::ProviderAdmin as _;
 use rmcp::ErrorData as McpError;
 use rmcp::RoleServer;
-use rmcp::handler::server::tool::schema_for_type;
+use rmcp::handler::server::tool::schema_for_input;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, CreateTaskResult,
-    ElicitRequest, ElicitRequestParams, ElicitResult, ElicitationAction, ElicitationSchema,
-    InputRequest, InputRequiredResult, InputResponses, ListToolsResult, Tool, ToolAnnotations,
+    CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock,
+    CreateTaskResult, ElicitRequest, ElicitRequestParams, ElicitResult, ElicitationAction,
+    ElicitationSchema, InputRequest, InputRequiredResult, InputResponses, JsonObject,
+    ListToolsResult, Tool, ToolAnnotations,
 };
 use rmcp::service::RequestContext;
 use rmcp::task_manager::{TaskExit, TaskManager, TaskOptions};
@@ -225,91 +226,112 @@ fn idempotent_write_annotations(title: &str) -> ToolAnnotations {
         .open_world(false)
 }
 
+fn input_schema<T: JsonSchema + 'static>() -> Arc<JsonObject> {
+    match schema_for_input::<T>() {
+        Ok(schema) => schema,
+        Err(err) => panic!("invalid MCP tool input schema: {err}"),
+    }
+}
+
+fn all_tools() -> &'static [Tool] {
+    static TOOLS: OnceLock<Vec<Tool>> = OnceLock::new();
+    TOOLS.get_or_init(|| {
+        vec![
+            Tool::new(
+                "workflow_survey",
+                "Survey Python paths against one of the 6 xpo domain workflows without mutating the SQLite ledger.",
+                input_schema::<WorkflowSurveyInput>(),
+            )
+            .with_title("Survey Domain Workflow")
+            .with_output_schema::<SurveyReport>()
+            .with_annotations(read_only_annotations("Survey Domain Workflow")),
+            Tool::new(
+                "audit_project",
+                "Run unified cross-tool audit composing xpd check, all 6 workflow surveys, and open SQLite ledger debt. Supports SEP-2663 background tasks.",
+                input_schema::<AuditProjectInput>(),
+            )
+            .with_title("Audit Project")
+            .with_output_schema::<AuditReport>()
+            .with_annotations(read_only_annotations("Audit Project")),
+            Tool::new(
+                "quest_plan",
+                "Route a plain-language analysis goal across xpd, xpo, and xpv with executable commands.",
+                input_schema::<QuestPlanInput>(),
+            )
+            .with_title("Plan Cross-Tool Quest")
+            .with_output_schema::<QuestPlan>()
+            .with_annotations(read_only_annotations("Plan Cross-Tool Quest")),
+            Tool::new(
+                "workflow_catalog",
+                "Read embedded facts, checklist questions, and full Markdown playbooks for xpo analysis workflows.",
+                input_schema::<WorkflowCatalogInput>(),
+            )
+            .with_title("Inspect Workflow Catalog")
+            .with_output_schema::<WorkflowCatalogOutput>()
+            .with_annotations(read_only_annotations("Inspect Workflow Catalog")),
+            Tool::new(
+                "workflow_start",
+                "Start a durable Duroxide-backed workflow ledger run in SQLite. Supports SEP-2663 background tasks.",
+                input_schema::<WorkflowStartInput>(),
+            )
+            .with_title("Start Durable Workflow Run")
+            .with_output_schema::<RunState>()
+            .with_annotations(ledger_write_annotations("Start Durable Workflow Run")),
+            Tool::new(
+                "workflow_status",
+                "Inspect one durable workflow ledger run by id, or list persisted runs when run_id is omitted.",
+                input_schema::<WorkflowStatusInput>(),
+            )
+            .with_title("Inspect Ledger Status")
+            .with_output_schema::<WorkflowStatusOutput>()
+            .with_annotations(read_only_annotations("Inspect Ledger Status")),
+            Tool::new(
+                "workflow_answer",
+                "Record an evidence-backed answer for a checklist question on an open ledger run. Elicits `reason` interactively when omitted.",
+                input_schema::<WorkflowAnswerInput>(),
+            )
+            .with_title("Answer Checklist Question")
+            .with_output_schema::<RunState>()
+            .with_annotations(idempotent_write_annotations("Answer Checklist Question")),
+            Tool::new(
+                "workflow_finish",
+                "Close an open durable workflow run once blocking findings and questions are resolved (or with force=true).",
+                input_schema::<WorkflowFinishInput>(),
+            )
+            .with_title("Finish Workflow Run")
+            .with_output_schema::<RunState>()
+            .with_annotations(idempotent_write_annotations("Finish Workflow Run")),
+            Tool::new(
+                "provider_check",
+                "Initialize/migrate the bundled Duroxide SQLite provider store and report instance health metrics.",
+                input_schema::<ProviderCheckInput>(),
+            )
+            .with_title("Check Duroxide Provider")
+            .with_output_schema::<ProviderCheckOutput>()
+            .with_annotations(idempotent_write_annotations("Check Duroxide Provider")),
+            Tool::new(
+                "sidecar",
+                "Write the schema_version 2 xpo sidecar index (default `.xpd/indexes/xpo.json`) so xpd `find` can search xpo workflows and playbooks.",
+                input_schema::<SidecarInput>(),
+            )
+            .with_title("Write xpd Sidecar Index")
+            .with_output_schema::<SidecarOutput>()
+            .with_annotations(ledger_write_annotations("Write xpd Sidecar Index")),
+        ]
+    })
+}
+
 /// Builds the full `tools/list` catalog with JSON Schema 2020-12 input and output schemas.
 pub(crate) fn list_tools() -> ListToolsResult {
-    let tools = vec![
-        Tool::new(
-            "workflow_survey",
-            "Survey Python paths against one of the 6 xpo domain workflows without mutating the SQLite ledger.",
-            schema_for_type::<WorkflowSurveyInput>(),
-        )
-        .with_title("Survey Domain Workflow")
-        .with_output_schema::<SurveyReport>()
-        .with_annotations(read_only_annotations("Survey Domain Workflow")),
-        Tool::new(
-            "audit_project",
-            "Run unified cross-tool audit composing xpd check, all 6 workflow surveys, and open SQLite ledger debt. Supports SEP-2663 background tasks.",
-            schema_for_type::<AuditProjectInput>(),
-        )
-        .with_title("Audit Project")
-        .with_output_schema::<AuditReport>()
-        .with_annotations(read_only_annotations("Audit Project")),
-        Tool::new(
-            "quest_plan",
-            "Route a plain-language analysis goal across xpd, xpo, and xpv with executable commands.",
-            schema_for_type::<QuestPlanInput>(),
-        )
-        .with_title("Plan Cross-Tool Quest")
-        .with_output_schema::<QuestPlan>()
-        .with_annotations(read_only_annotations("Plan Cross-Tool Quest")),
-        Tool::new(
-            "workflow_catalog",
-            "Read embedded facts, checklist questions, and full Markdown playbooks for xpo analysis workflows.",
-            schema_for_type::<WorkflowCatalogInput>(),
-        )
-        .with_title("Inspect Workflow Catalog")
-        .with_output_schema::<WorkflowCatalogOutput>()
-        .with_annotations(read_only_annotations("Inspect Workflow Catalog")),
-        Tool::new(
-            "workflow_start",
-            "Start a durable Duroxide-backed workflow ledger run in SQLite. Supports SEP-2663 background tasks.",
-            schema_for_type::<WorkflowStartInput>(),
-        )
-        .with_title("Start Durable Workflow Run")
-        .with_output_schema::<RunState>()
-        .with_annotations(ledger_write_annotations("Start Durable Workflow Run")),
-        Tool::new(
-            "workflow_status",
-            "Inspect one durable workflow ledger run by id, or list persisted runs when run_id is omitted.",
-            schema_for_type::<WorkflowStatusInput>(),
-        )
-        .with_title("Inspect Ledger Status")
-        .with_output_schema::<WorkflowStatusOutput>()
-        .with_annotations(read_only_annotations("Inspect Ledger Status")),
-        Tool::new(
-            "workflow_answer",
-            "Record an evidence-backed answer for a checklist question on an open ledger run. Elicits `reason` interactively when omitted.",
-            schema_for_type::<WorkflowAnswerInput>(),
-        )
-        .with_title("Answer Checklist Question")
-        .with_output_schema::<RunState>()
-        .with_annotations(idempotent_write_annotations("Answer Checklist Question")),
-        Tool::new(
-            "workflow_finish",
-            "Close an open durable workflow run once blocking findings and questions are resolved (or with force=true).",
-            schema_for_type::<WorkflowFinishInput>(),
-        )
-        .with_title("Finish Workflow Run")
-        .with_output_schema::<RunState>()
-        .with_annotations(idempotent_write_annotations("Finish Workflow Run")),
-        Tool::new(
-            "provider_check",
-            "Initialize/migrate the bundled Duroxide SQLite provider store and report instance health metrics.",
-            schema_for_type::<ProviderCheckInput>(),
-        )
-        .with_title("Check Duroxide Provider")
-        .with_output_schema::<ProviderCheckOutput>()
-        .with_annotations(idempotent_write_annotations("Check Duroxide Provider")),
-        Tool::new(
-            "sidecar",
-            "Write the schema_version 2 xpo sidecar index (default `.xpd/indexes/xpo.json`) so xpd `find` can search xpo workflows and playbooks.",
-            schema_for_type::<SidecarInput>(),
-        )
-        .with_title("Write xpd Sidecar Index")
-        .with_output_schema::<SidecarOutput>()
-        .with_annotations(ledger_write_annotations("Write xpd Sidecar Index")),
-    ];
-    ListToolsResult::with_all_items(tools)
+    let mut result = ListToolsResult::with_all_items(all_tools().to_vec());
+    result.ttl_ms = Some(super::STATIC_CACHE_TTL_MS);
+    result.cache_scope = Some(CacheScope::Public);
+    result
+}
+
+/// Looks up one static tool definition by name for `ServerHandler::get_tool`.
+pub(crate) fn get_tool(name: &str) -> Option<Tool> {
+    all_tools().iter().find(|tool| tool.name == name).cloned()
 }
 
 /// Dispatches a `tools/call` request with root sandboxing, typed schemas, tasks, and elicitation.

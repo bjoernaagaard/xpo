@@ -15,7 +15,7 @@ use crate::catalog::{Catalog, WorkflowKind};
 use crate::ledger::{list_runs, load_run};
 use crate::mcp::root::ProjectPolicy;
 
-const STATIC_CACHE_TTL_MS: u64 = 3_600_000;
+use super::STATIC_CACHE_TTL_MS;
 const DYNAMIC_CACHE_TTL_MS: u64 = 0;
 
 const VERSION_URI: &str = "xpo://version";

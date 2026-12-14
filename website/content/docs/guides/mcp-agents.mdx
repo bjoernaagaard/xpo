@@ -24,10 +24,12 @@ description: Connect agents to xpo mcp with SEP-2663 background tasks, SEP-2322 
 - **SEP-2663 background tasks:** Pass `"background": true` to `audit_project` or `workflow_start` on task-capable clients to receive a `taskId` and poll via `tasks/get`.
 - **SEP-2322 MRTR elicitation:** Calling `workflow_answer` without `reason` returns `resultType: "input_required"` (`workflow_answer_reason`), letting the client prompt for evidence and resubmit with `inputResponses`.
 - **Root sandboxing:** Pass `--root <dir>`, set `XPO_MCP_ROOT`, or set `XPO_MCP_USE_CLIENT_ROOTS=1` (stdio only). Every file path and `--db` path is canonicalized inside the sandbox root.
-- **Streamable HTTP:** Non-loopback binds require `XPO_MCP_AUTH_TOKEN` (`Authorization: Bearer <token>`, `401` on failure):
+- **Streamable HTTP:** Non-loopback binds require `XPO_MCP_AUTH_TOKEN` (`Authorization: Bearer <token>`, `401` on failure). Inbound `Host` and `Origin` validation stay enforced against DNS rebinding: loopback binds accept loopback hosts by default, and custom reverse-proxy hosts or browser origins can be allow-listed with comma-separated `XPO_MCP_ALLOWED_HOSTS` and `XPO_MCP_ALLOWED_ORIGINS` (non-loopback allowed hosts also require `XPO_MCP_AUTH_TOKEN`):
 
 ```sh
-XPO_MCP_AUTH_TOKEN="replace-with-secret" xpo mcp --root . --transport http --host 0.0.0.0 --port 8000
+XPO_MCP_AUTH_TOKEN="replace-with-secret" \
+XPO_MCP_ALLOWED_HOSTS="xpo.internal.example" \
+xpo mcp --root . --transport http --host 0.0.0.0 --port 8000
 ```
 
 See all 10 tools, 4 static resources, 3 templates, and 4 prompts in the [MCP Server reference](/reference/mcp/).
