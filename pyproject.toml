@@ -9,7 +9,7 @@ description = "Durable Duroxide analysis and workflow orchestrator for data prep
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.13"
-dependencies = ["xpd>=10.0.0"]
+dependencies = ["xpd"]
 keywords = ["duroxide", "ml", "data-science", "workflows", "agents"]
 
 [project.urls]

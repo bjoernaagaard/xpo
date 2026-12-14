@@ -101,7 +101,7 @@ hooks {
         glob = py_sources
         clean_git_env = true
         check = new CommandSpec {
-          command = "xpd audit py --since origin/main"
+          command = new Command { argv = List("uvx", "xpd@latest", "audit", "py", "--since", "origin/main") }
           effect = "read"
         }
       }
