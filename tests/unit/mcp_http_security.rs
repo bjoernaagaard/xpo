@@ -1,10 +1,14 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::sync::Arc;
 
 use http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
+use rmcp::ServerHandler as _;
+use rmcp::task_manager::TaskManager;
 
+use super::root::{ProjectPolicy, ProjectRoot};
 use super::{
-    AuthMode, HostPolicy, check_wildcard_host_header, is_loopback_authority, is_loopback_host,
-    is_wildcard_host, parse_csv_env, resolve_http_security,
+    AuthMode, HostPolicy, XpoMcpServer, check_wildcard_host_header, is_loopback_authority,
+    is_loopback_host, is_wildcard_host, parse_csv_env, resolve_http_security,
 };
 
 fn must_ok<T, E: std::fmt::Display>(res: Result<T, E>, context: &str) -> T {
@@ -336,6 +340,50 @@ fn property_wildcard_accepts_own_interface_and_refuses_foreign_domains() {
                 res.map_err(|(s, _)| s),
                 Err(StatusCode::FORBIDDEN),
                 "foreign host {foreign} on {local_ip} must return 403"
+            );
+        }
+    }
+}
+
+#[test]
+fn server_handler_get_tool_boundary_table() {
+    let cwd = must_ok(std::env::current_dir(), "current dir");
+    let root = must_ok(ProjectRoot::at(&cwd), "project root at cwd");
+    let server = XpoMcpServer::new(
+        Arc::new(ProjectPolicy::Fixed(root)),
+        Arc::new(TaskManager::new()),
+    );
+    let cases = [
+        ("workflow_survey", true),
+        ("audit_project", true),
+        ("quest_plan", true),
+        ("workflow_catalog", true),
+        ("workflow_start", true),
+        ("workflow_status", true),
+        ("workflow_answer", true),
+        ("workflow_finish", true),
+        ("provider_check", true),
+        ("sidecar", true),
+        ("", false),
+        ("unknown", false),
+        ("QUEST_PLAN", false),
+    ];
+    for (name, expected_present) in cases {
+        let got = server.get_tool(name);
+        assert_eq!(
+            got.is_some(),
+            expected_present,
+            "ServerHandler::get_tool({name:?}) presence mismatch"
+        );
+        if let Some(tool) = got {
+            assert_eq!(
+                tool.name.as_ref(),
+                name,
+                "get_tool({name:?}) returned mismatched tool name"
+            );
+            assert!(
+                !tool.input_schema.contains_key("title"),
+                "get_tool({name:?}) input_schema must come from schema_for_input without top-level title"
             );
         }
     }
