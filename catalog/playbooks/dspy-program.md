@@ -6,7 +6,7 @@ Use `xpd dspy` to select the simplest, fastest DSPy 3.5 modules, typed signature
 
 - build or review a DSPy 3.5 program
 - choose the best and fastest DSPy module, adapter, or optimizer
-- audit DSPy modules in promptor for LM state, context safety, and concurrency
+- audit DSPy modules for LM state, context safety, and concurrency
 - optimize a DSPy signature with GEPA, MIPROv2, or SIMBA
 
 ## Decision tables
