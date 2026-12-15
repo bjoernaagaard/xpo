@@ -2,7 +2,7 @@
 #MISE description="Check the xpd and xpv commands, MCP arguments and sidecar that xpo emits against uvx xpd@latest and xpv@latest"
 set -euo pipefail
 BIN="${XPO_BIN:-${CARGO_TARGET_DIR:-target}/debug/xpo}"
-if [ ! -x "$BIN" ]; then
+if [[ ! -x "$BIN" && -z "${XPO_BIN:-}" && -z "${CI:-}" ]]; then
   cargo build --quiet --bin xpo
 fi
 BIN=$(realpath "$BIN")

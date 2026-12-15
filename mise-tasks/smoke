@@ -2,7 +2,7 @@
 #MISE description="Run real CLI, catalog, sidecar, provider, ledger, and MCP smoke checks"
 set -euo pipefail
 BIN="${XPO_BIN:-${CARGO_TARGET_DIR:-target}/debug/xpo}"
-if [ ! -x "$BIN" ]; then
+if [[ ! -x "$BIN" && -z "${XPO_BIN:-}" && -z "${CI:-}" ]]; then
   cargo build --quiet --bin xpo
 fi
 "$BIN" commands --format json >/dev/null

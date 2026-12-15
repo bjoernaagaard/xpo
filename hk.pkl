@@ -5,6 +5,14 @@ local py_sources = List("py/*.py")
 local rust_inputs = List("**/*.rs", "Cargo.toml", "Cargo.lock", "clippy.toml", "catalog/**")
 
 steps {
+  ["ci_contract"] {
+    check = new CommandSpec {
+      command = new Command {
+        argv = List("pkl", "test", "--external-module-reader", "hk=hk read", "ci-contract.pkl")
+      }
+      effect = "read"
+    }
+  }
   ["cargo_fmt"] = Builtins.cargo_fmt
   ["tombi"] = Builtins.tombi
   ["ruff_check"] = (Builtins.ruff) {
@@ -78,7 +86,7 @@ steps {
     depends = "build"
     clean_git_env = true
     check = new CommandSpec {
-      command = "mise run smoke"
+      command = #"XPO_BIN="${CARGO_TARGET_DIR:-target}/debug/xpo" mise run smoke"#
       effect = "write"
     }
   }
@@ -87,7 +95,7 @@ steps {
     depends = "smoke"
     clean_git_env = true
     check = new CommandSpec {
-      command = "mise run contract"
+      command = #"XPO_BIN="${CARGO_TARGET_DIR:-target}/debug/xpo" mise run contract"#
       effect = "write"
     }
   }
@@ -96,6 +104,7 @@ steps {
 hooks {
   ["pre-push"] {
     steps {
+      ["ci_contract"] = module.steps["ci_contract"]
       ["cargo_deny"] = (Builtins.cargo_deny) {
         glob = List("Cargo.toml", "Cargo.lock", "deny.toml")
         check = new CommandSpec {
@@ -103,13 +112,16 @@ hooks {
           effect = "read"
         }
       }
-      ["cargo_nextest"] {
+      ["cargo_doc"] = (module.steps["cargo_doc"]) {
+        profiles = null
+        depends = List()
+      }
+      ["cargo_doctest"] = (module.steps["cargo_doctest"]) {
+        profiles = null
+      }
+      ["cargo_nextest"] = (module.steps["cargo_nextest"]) {
+        profiles = null
         glob = rust_inputs
-        clean_git_env = true
-        check = new CommandSpec {
-          command = "cargo nextest run --no-fail-fast"
-          effect = "write"
-        }
       }
       ["xpd_audit"] {
         glob = py_sources
