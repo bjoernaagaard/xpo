@@ -236,7 +236,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert not default_paths_surv["result"].get("isError"), default_paths_surv
         assert default_paths_surv["result"]["structuredContent"]["workflow"] == "time-series", default_paths_surv
 
-        styled_cmd = subprocess.check_output([bin_path, "commands", "--format", "text"], env=dict(os.environ, CLICOLOR_FORCE="1"), text=True)
+        styled_cmd = subprocess.check_output([bin_path, "commands", "--format", "text"], env=dict(os.environ, NO_COLOR="", CLICOLOR_FORCE="1"), text=True)
         first_cmd_line = styled_cmd.splitlines()[0]
         assert "\x1b[" in first_cmd_line and "\x1b[0m" in first_cmd_line, repr(first_cmd_line)
 
