@@ -1,8 +1,10 @@
 [tools]
 rust = { version = "1.100.1", components = "rustfmt,clippy", mr_boxington = true }
-mr-boxington = "2.0.1"
+mr-boxington = "2.1.0"
+cargo-nextest = "0.9.154"
 cargo-deny = "0.22.3"
-hk = "2.16.0"
+hk = "2.17.0"
+tombi = "1.12.0"
 jactionlint = "2.7.1"
 ruff = "0.17.7"
 ty = "1.4.0"
@@ -11,9 +13,6 @@ uv = "0.13.15"
 jq = "1.8.2"
 jsonschema = "17.3.3"
 "npm:@modelcontextprotocol/inspector" = "2.19.0"
-
-[env]
-CARGO_BUILD_JOBS = "6"
 
 [tasks.lint]
 description = "Run all hk CI checks across the repository"

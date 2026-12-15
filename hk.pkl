@@ -2,10 +2,11 @@ amends "hk:/Config.pkl"
 import "hk:/Builtins.pkl"
 
 local py_sources = List("py/*.py")
-local rust_inputs = List("**/*.rs", "Cargo.toml", "clippy.toml", "catalog/**")
+local rust_inputs = List("**/*.rs", "Cargo.toml", "Cargo.lock", "clippy.toml", "catalog/**")
 
 steps {
   ["cargo_fmt"] = Builtins.cargo_fmt
+  ["tombi"] = Builtins.tombi
   ["ruff_check"] = (Builtins.ruff) {
     glob = py_sources
   }
@@ -20,40 +21,53 @@ steps {
       effect = "read"
     }
   }
-  ["jactionlint"] {
-    glob = ".github/**/*.yml"
-    check = new CommandSpec {
-      command = new Command { argv = List("jactionlint", "{{files}}") }
-      effect = "read"
-    }
-  }
+  ["jactionlint"] = Builtins.jactionlint
   ["cargo_clippy"] = (Builtins.cargo_clippy) {
     glob = rust_inputs
     check = new CommandSpec {
-      command = "cargo clippy --all-targets -- -D warnings"
+      command = "cargo clippy --all-targets --all-features -- -D warnings"
       effect = "write"
     }
     fix = null
   }
-  ["cargo_deny"] {
+  ["cargo_deny"] = (Builtins.cargo_deny) {
     profiles = List("ci")
     check = new CommandSpec {
       command = "cargo deny check"
       effect = "read"
     }
   }
-  ["conformance"] {
+  ["cargo_doc"] {
     profiles = List("ci")
     depends = "cargo_clippy"
+    glob = rust_inputs
+    check = new CommandSpec {
+      command = "RUSTDOCFLAGS=\"-D warnings\" cargo doc --no-deps --quiet"
+      effect = "write"
+    }
+  }
+  ["cargo_doctest"] {
+    profiles = List("ci")
+    depends = "cargo_doc"
+    glob = rust_inputs
     clean_git_env = true
     check = new CommandSpec {
-      command = "cargo test --test duroxide_provider_conformance"
+      command = "cargo test --doc --quiet"
+      effect = "write"
+    }
+  }
+  ["cargo_nextest"] {
+    profiles = List("ci")
+    depends = "cargo_doctest"
+    clean_git_env = true
+    check = new CommandSpec {
+      command = "cargo nextest run --no-fail-fast"
       effect = "write"
     }
   }
   ["build"] {
     profiles = List("ci")
-    depends = "conformance"
+    depends = "cargo_nextest"
     check = new CommandSpec {
       command = "cargo build --quiet --bin xpo"
       effect = "write"
@@ -82,18 +96,18 @@ steps {
 hooks {
   ["pre-push"] {
     steps {
-      ["cargo_deny"] {
+      ["cargo_deny"] = (Builtins.cargo_deny) {
         glob = List("Cargo.toml", "Cargo.lock", "deny.toml")
         check = new CommandSpec {
           command = "cargo deny check"
           effect = "read"
         }
       }
-      ["conformance"] {
+      ["cargo_nextest"] {
         glob = rust_inputs
         clean_git_env = true
         check = new CommandSpec {
-          command = "cargo test --test duroxide_provider_conformance"
+          command = "cargo nextest run --no-fail-fast"
           effect = "write"
         }
       }

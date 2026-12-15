@@ -14,11 +14,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::catalog::WorkflowKind;
 
-#[expect(clippy::expect_used, reason = "compile-time constant regex")]
 static NEG_SHIFT_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\.shift\(\s*-\d+").expect("valid regex"));
 
-#[expect(clippy::expect_used, reason = "compile-time constant regex")]
 static BIG_M_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b1e(?:9|10|11|12)\b|\b9999999+\b").expect("valid regex"));
 
