@@ -73,26 +73,10 @@ steps {
       effect = "write"
     }
   }
-  ["build"] {
-    profiles = List("ci")
-    depends = "cargo_nextest"
-    check = new CommandSpec {
-      command = "cargo build --quiet --bin xpo"
-      effect = "write"
-    }
-  }
-  ["smoke"] {
-    profiles = List("ci")
-    depends = "build"
-    clean_git_env = true
-    check = new CommandSpec {
-      command = #"XPO_BIN="${CARGO_TARGET_DIR:-target}/debug/xpo" mise run smoke"#
-      effect = "write"
-    }
-  }
   ["companion_contract"] {
     profiles = List("ci")
-    depends = "smoke"
+    // The smoke integration target builds the checkout binary for CARGO_BIN_EXE_xpo.
+    depends = "cargo_nextest"
     clean_git_env = true
     check = new CommandSpec {
       command = #"XPO_BIN="${CARGO_TARGET_DIR:-target}/debug/xpo" mise run contract"#

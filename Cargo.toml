@@ -49,6 +49,10 @@ uuid = { version = "1.29.3", features = ["v4"] }
 
 [dev-dependencies]
 duroxide = { version = "=0.2.1", default-features = false, features = ["provider-test"] }
+hyper = { version = "1", features = ["client"] }
+shlex = "2"
+tempfile = "3"
+tokio = { version = "1", features = ["io-util", "process", "time"] }
 
 # BeautifulRust baseline (ADR 0007): all lints warn locally, enforced with `-D warnings` in CI.
 [lints.rust]

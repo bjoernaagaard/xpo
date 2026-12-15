@@ -52,14 +52,15 @@ facts {
     tools.contains(Regex(#"(?m)^rust *= *\{.*version *= *"\d+\.\d+\.\d+".*mr_boxington *= *true"#))
   }
   ["CI writers"] {
-    writers(ci) == Set("cargo_clippy", "cargo_doc", "cargo_doctest", "cargo_nextest", "build")
+    writers(ci) == Set("cargo_clippy", "cargo_doc", "cargo_doctest", "cargo_nextest")
     ordered(ci, "cargo_clippy", List(), null)
     ordered(ci, "cargo_doc", "cargo_clippy", List("ci"))
     ordered(ci, "cargo_doctest", "cargo_doc", List("ci"))
     ordered(ci, "cargo_nextest", "cargo_doctest", List("ci"))
-    ordered(ci, "build", "cargo_nextest", List("ci"))
-    ordered(ci, "smoke", "build", List("ci"))
-    ordered(ci, "companion_contract", "smoke", List("ci"))
+    read?("tests/smoke.rs") != null && !ci.containsKey("smoke")
+    ci["cargo_nextest"].check.command == "cargo nextest run --no-fail-fast"
+    ci["cargo_nextest"].clean_git_env
+    ordered(ci, "companion_contract", "cargo_nextest", List("ci"))
   }
   ["pre-push writers"] {
     writers(push) == Set("cargo_doc", "cargo_doctest", "cargo_nextest")

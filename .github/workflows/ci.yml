@@ -32,11 +32,7 @@ jobs:
         run: uvx xpd@latest --version
       - name: Run hk CI suite
         run: mise exec -- hk check --all --profile ci --no-fail-fast --github-annotations
-      - name: Build release binary
-        run: mise exec -- cargo build --release --bin xpo
       - name: Smoke-test release binary
-        env:
-          XPO_BIN: target/release/xpo
-        run: mise run smoke
+        run: mise exec -- cargo nextest run --release --test smoke
       - name: Ensure clean worktree
         run: git diff --exit-code HEAD
