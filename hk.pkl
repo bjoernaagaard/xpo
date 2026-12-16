@@ -30,6 +30,13 @@ steps {
     }
   }
   ["jactionlint"] = Builtins.jactionlint
+  ["bespoke-script-header"] {
+    glob = List("website/scripts/**")
+    check = new CommandSpec {
+      command = #"rg --no-config -U --files-without-match '^(#|//) Gap: .+\n(#|//) Upstream: https?://\S+' {{files}} && exit 1 || [ $? -eq 1 ]"#
+      effect = "read"
+    }
+  }
   ["cargo_clippy"] = (Builtins.cargo_clippy) {
     glob = rust_inputs
     check = new CommandSpec {

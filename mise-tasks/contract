@@ -6,6 +6,7 @@ if [[ ! -x "$BIN" && -z "${XPO_BIN:-}" && -z "${CI:-}" ]]; then
   cargo build --quiet --bin xpo
 fi
 BIN=$(realpath "$BIN")
+JSONSCHEMA=$(mise which jsonschema)
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
 cd "$t"
@@ -37,7 +38,7 @@ while IFS= read -r handoff <&3; do
     (.result.tools[] | select(.name == $tool) | .inputSchema + {additionalProperties: false})
     // error("xpo-contract: \($origin) names \($server) MCP tool \($tool), which uvx \($server)@latest does not list")' "tools.$server.json" > schema.json
   jq .arguments <<<"$handoff" > arguments.json
-  jsonschema validate schema.json arguments.json >/dev/null 2>&1 || { echo "xpo-contract: $origin $server.$tool arguments break its published inputSchema" >&2; jsonschema validate schema.json arguments.json >&2 || true; exit 1; }
+  "$JSONSCHEMA" validate schema.json arguments.json >/dev/null 2>&1 || { echo "xpo-contract: $origin $server.$tool arguments break its published inputSchema" >&2; "$JSONSCHEMA" validate schema.json arguments.json >&2 || true; exit 1; }
   if [ "$(jq .live <<<"$handoff")" = true ]; then
     inspect "$server" --method tools/call --tool-name "$tool" --tool-args-json "$(cat arguments.json)" > result.json \
       || { echo "xpo-contract: $origin $server.$tool call was refused" >&2; exit 1; }

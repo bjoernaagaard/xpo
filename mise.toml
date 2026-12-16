@@ -14,6 +14,7 @@ node = "26.15.0"
 uv = "0.13.15"
 jq = "1.8.2"
 jsonschema = "17.3.3"
+lychee = "0.24.2"
 "npm:@modelcontextprotocol/inspector" = "2.19.0"
 
 [tasks.lint]

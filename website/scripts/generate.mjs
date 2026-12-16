@@ -1,3 +1,5 @@
+// Gap: generates Fumadocs MDX pages directly from the compiled xpo CLI/MCP outputs; Fumadocs has no built-in Rust CLI/MCP doc generator.
+// Upstream: https://github.com/fuma-nama/fumadocs
 import assert from 'node:assert/strict';
 import { packageVersion } from './check-version.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
