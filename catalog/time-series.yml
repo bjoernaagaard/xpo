@@ -88,3 +88,13 @@ questions:
   - id: derived-knowledge
     text: "What does this entity teach about its drivers, its regimes before and after each break, and the group it behaves like?"
     look: "all facts for the entity and its group."
+packages:
+  - {package: "statsmodels", import: "statsmodels", purpose: "ADF/KPSS stationarity tests, ARCH tests, MSTL, and SARIMAX"}
+  - {package: "arch", import: "arch", purpose: "GARCH volatility and variance modeling"}
+  - {package: "statsforecast", import: "statsforecast", purpose: "intermittent demand (Croston/TSB/ADIDA) and statistical forecasting"}
+  - {package: "mlforecast", import: "mlforecast", purpose: "global panel ML forecasting with lags and cross-validation"}
+  - {package: "hierarchicalforecast", import: "hierarchicalforecast", purpose: "coherence-checked hierarchical reconciliation"}
+  - {package: "utilsforecast", import: "utilsforecast", purpose: "MASE, RMSSE, and pinball evaluation"}
+  - {package: "scikit-learn", import: "sklearn", purpose: "profile clustering and time-ordered splitters"}
+  - {package: "tslearn", import: "tslearn", purpose: "DTW/Soft-DTW curve alignment, analog-day neighbor retrieval, time-series clustering, and resampling"}
+  - {package: "pymc", import: "pymc", purpose: "Bayesian state-space, random-walk, AR/GARCH11, HSGP, changepoint, and hierarchically pooled probabilistic time-series models (pymc[nutpie])"}

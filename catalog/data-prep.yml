@@ -28,7 +28,7 @@ facts:
     how: "Target min, skew and zero share. log1p only when min>=0, Box-Cox path of PowerTransformer only when min>0, Yeo-Johnson when negative values exist, all wrapped in TransformedTargetRegressor per L28."
   - id: "L30"
     text: "Read the step pipeline and the columns each step needs before changing a step."
-    how: "data-prep list embeds the dataflow graph pipelines and source columns for the measured files; no new graph code."
+    how: "Not measured yet: data-prep survey and start return no step graph. Read each step and the columns it reads in the code. The output field read.graph.pipelines[] is reserved for the step-to-column map and source columns from xpd map."
   - id: "L31"
     text: "Prove a preparation rewrite equal with xpd equiv before its gate."
     how: "The data-prep checklist question rewrite-equivalence (workflow_start, workflow_answer) gates it: a fix that only reorders preparation runs xpd equiv old.py new.py and keeps the JSON line in the answer reason; the ledger itself runs checks, not equiv."
@@ -88,4 +88,13 @@ questions:
     look: "Check the zero share. Consider a separate indicator before scaling the nonzero values."
   - id: "model-family"
     text: "Which model family will consume this feature?"
-    look: "Confirm this before choosing a transform. Search xpd find --category features for the column's task across indexed libraries. Verify missing values, unseen levels, row alignment and output schema. Keep learned preprocessing inside the training fold and use xpd feature-engineering to compare model feature variants."
+    look: "Confirm this before choosing a transform. Search xpd find <task> --category features for the column's task across indexed libraries. Verify missing values, unseen levels, row alignment and output schema. Keep learned preprocessing inside the training fold and record model feature variants in the xpo feature-engineering workflow."
+packages:
+  - {package: "pandas", import: "pandas", purpose: "tabular data preparation and time-index operations"}
+  - {package: "polars", import: "polars", purpose: "fast lazy DataFrame transformations"}
+  - {package: "pyarrow", import: "pyarrow", purpose: "fast Parquet I/O and Arrow-backed strings"}
+  - {package: "bottleneck", import: "bottleneck", purpose: "accelerated pandas nanops reductions"}
+  - {package: "scikit-learn", import: "sklearn", purpose: "Pipeline, ColumnTransformer, imputers, and scalers"}
+  - {package: "skrub", import: "skrub", purpose: "Cleaner, TableReport, TableVectorizer, SquashingScaler, and fuzzy joins"}
+  - {package: "feature-engine", import: "feature_engine", purpose: "Winsorizer, imputers, RareLabelEncoder, and schema alignment"}
+  - {package: "scipy", import: "scipy", purpose: "distribution skewness, kurtosis, and statistical tests"}

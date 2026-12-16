@@ -7,6 +7,7 @@ mod cli;
 mod domains;
 mod ledger;
 mod mcp;
+mod packages;
 mod quest;
 #[doc(hidden)]
 #[expect(
@@ -15,6 +16,7 @@ mod quest;
 )]
 pub mod rusqlite_provider;
 mod sidecar;
+mod xpd;
 
 use anyhow::Result;
 

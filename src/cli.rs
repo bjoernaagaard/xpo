@@ -411,8 +411,16 @@ async fn handle_workflow(args: &WorkflowArgs) -> Result<()> {
         } => {
             let report = survey_workflow((*workflow).into(), paths, series_facts.as_deref())?;
             emit_output(&report, *format, || {
+                let packages = report.packages.as_ref().map_or_else(String::new, |p| {
+                    format!(
+                        ", packages {} installed and {} missing in {}",
+                        p.installed.len(),
+                        p.missing.len(),
+                        p.venv.as_deref().unwrap_or("no .venv")
+                    )
+                });
                 format!(
-                    "xpo survey {} — {} files, {} findings, {} questions, coverage {:?}",
+                    "xpo survey {} — {} files, {} findings, {} questions, coverage {:?}{packages}",
                     report.workflow.as_str(),
                     report.files_scanned,
                     report.findings.len(),

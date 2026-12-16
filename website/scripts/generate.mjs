@@ -189,6 +189,9 @@ ${rows.join('\n')}
     const qRows = (w.questions ?? []).map(
       (q) => `| \`${q.id}\` | ${escCell(q.title ?? q.question ?? q.text ?? '')} | ${escCell(q.why ?? '')} |`,
     );
+    const pkgRows = (w.packages ?? []).map(
+      (p) => `| \`${p.package}\` | \`${p.import}\` | ${escCell(p.purpose ?? '')} |`,
+    );
     const pbs = (WORKFLOW_PLAYBOOKS[w.slug] ?? []).map(
       (slug) => `- [\`${slug}\`](/reference/playbooks/${slug}/)`,
     );
@@ -226,6 +229,14 @@ ${factRows.join('\n')}
 | Question ID | Question | Why it matters |
 | --- | --- | --- |
 ${qRows.join('\n')}
+
+## Recommended packages (${pkgRows.length})
+
+Survey and start return these as \`packages.installed\` or \`packages.missing\`, read from the nearest \`.venv\` with \`uv pip list\`.
+
+| Package | Import | Purpose |
+| --- | --- | --- |
+${pkgRows.join('\n')}
 
 ${pbs.length ? `## Related playbooks\n\n${pbs.join('\n')}` : ''}
 `,

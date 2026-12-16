@@ -1,6 +1,6 @@
 # A feature engineering module
 
-A feature module in the house style has one function for each feature. The function is named for the column it returns, each parameter names the feature or the input column it reads, and each has a type. `xpd feature-engineering` reads the module as a dataflow without running it, and Apache Hamilton can run the same module as it is.
+A feature module in the house style has one function for each feature. The function is named for the column it returns, each parameter names the feature or the input column it reads, and each has a type. Apache Hamilton can run the same module as it is, building the dataflow from the function and parameter names.
 
 ## Asks
 
@@ -16,7 +16,7 @@ A feature module in the house style has one function for each feature. The funct
 """Features of hourly power prices for a model, with one function for each feature.
 
 Each function is named for the column it returns, and each parameter names the feature or the
-input column it reads. `xpd feature-engineering` reads the module as a dataflow without running it.
+input column it reads, so Apache Hamilton builds the dataflow from the names.
 
     inputs: published_price, load, wind
     ├── residual_load()          load that wind does not cover
@@ -54,13 +54,13 @@ Use `published_price` only when the provider made it available before the cutoff
 
 ## Commands
 
-1. `xpd profile <data file>` prints the dtype, the nulls and the unique values of each column that a feature reads.
-2. `xpd feature-engineering <file> --format json` lists each feature with the names it reads under `read.graph`. `inputs` are the columns that the caller passes, and a warning names an input that is one edit from a feature name.
-3. `xpd check <file> --format json` reports the issues of the module, and the code is done when it reports 0 issues.
-4. `xpd equiv old.py new.py` proves that the features equal the columns of the code they replace.
-
-5. Declare candidates and owners in `feature-engineering.json`. Run `xpd feature-engineering start` with a development adapter and a project check. List with bare `xpd feature-engineering`, then use `xpd feature-engineering plan` to record evidence and fixes.
-6. Commit each fix and run `xpd feature-engineering gate`. Use `xpd feature-engineering approve` for an approved interface change and `xpd feature-engineering drop` for an abandoned fix after reverting the change. Check `xpd feature-engineering status` and close with `xpd feature-engineering finish` once the current checklist is answered.
+1. `uvx xpd@latest check <file> --format json` (xpd MCP `check`) reports the issues of the module, and the code is done when it reports 0 issues.
+2. `uvx xpd@latest equiv old.py new.py` proves that the features equal the columns of the code they replace.
+3. `uvx xpo@latest catalog feature-engineering --format json` (MCP `workflow_catalog` with `workflow: "feature-engineering"`) lists the facts, checklist questions and recommended `packages`.
+4. `uvx xpo@latest workflow survey feature-engineering <paths> --format json` (MCP `workflow_survey`) reports `findings`, `open_questions`, `coverage` and the `packages` inventory without writing the ledger.
+5. `uvx xpo@latest workflow start feature-engineering <paths> --format json` (MCP `workflow_start`) records a durable run in `.xpo/ledger.sqlite` with the same findings and questions. It refuses Python files it cannot read.
+6. Answer each question with evidence through `uvx xpo@latest workflow answer <run_id> <question_id> "<reason>"` (MCP `workflow_answer`), and resume with `uvx xpo@latest workflow status <run_id>` (MCP `workflow_status`).
+7. `uvx xpo@latest workflow finish <run_id>` (MCP `workflow_finish`) closes the run. It refuses a run that still holds findings or unanswered questions: fix the code and start a new run, or pass `--force` to close it with them on record.
 
 ## Rules
 

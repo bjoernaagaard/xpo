@@ -6,13 +6,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+use anyhow::{Result, anyhow};
 use ast_grep_core::AstGrep;
 use ast_grep_language::SupportLang;
 use regex::Regex;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::catalog::WorkflowKind;
+use crate::xpd::{self, Launcher, XPD_LATEST};
 
 static NEG_SHIFT_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\.shift\(\s*-\d+").expect("valid regex"));
@@ -259,6 +262,60 @@ fn check_data_prep(parsed: &ParsedPythonFile, findings: &mut Vec<DomainFinding>)
             );
         }
     }
+}
+
+/// Data-category `xpd check` issues on `paths` as data-prep findings: `kind` is the xpd rule ID,
+/// an xpd `error` blocks and any other severity warns. Rules come from
+/// `xpd catalog --category data`, so generic Python lint stays out of the data-prep ledger.
+pub(crate) fn xpd_data_prep_findings(
+    paths: &[PathBuf],
+    project: &Path,
+) -> Result<Vec<DomainFinding>> {
+    let launcher = Launcher::from_env().map_err(|shown| {
+        anyhow!("XPD_BIN={shown:?} is not the path of one xpd executable; unset XPD_BIN to launch uvx {XPD_LATEST}")
+    })?;
+    let rules = xpd::category_rules(&launcher, "data", project)?;
+    let (_, issues) = xpd::check(&launcher, paths).map_err(|err| anyhow!(err.message))?;
+    let shown = launcher.shown();
+    let text = |issue: &Value, key: &str| {
+        issue
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    Ok(issues
+        .iter()
+        .filter_map(|issue| {
+            let (package, rule) = (text(issue, "package"), text(issue, "rule"));
+            let url = rules.get(&(package.clone(), rule.clone()))?;
+            let file = text(issue, "file");
+            let line = issue.get("line").and_then(Value::as_u64).unwrap_or_default();
+            let named = format!("{package}/{rule}");
+            let fix = match issue.get("fix").and_then(Value::as_str) {
+                Some("safe") => format!("Run `{shown} fix {file} --rule {named}`."),
+                Some("unsafe") => format!(
+                    "Review `{shown} fix {file} --rule {named} --unsafe --review`; the rewrite may change behavior."
+                ),
+                _ => url.as_ref().map_or_else(
+                    || format!("See `{shown} catalog --rule {named}`."),
+                    |url| format!("See {url}."),
+                ),
+            };
+            Some(DomainFinding {
+                workflow: WorkflowKind::DataPrep,
+                kind: rule,
+                severity: if text(issue, "severity") == "error" {
+                    FindingSeverity::Blocking
+                } else {
+                    FindingSeverity::Warning
+                },
+                location: format!("{file}:{line}"),
+                detail: text(issue, "message"),
+                fix,
+            })
+        })
+        .collect())
 }
 
 fn check_time_series(parsed: &ParsedPythonFile, findings: &mut Vec<DomainFinding>) {

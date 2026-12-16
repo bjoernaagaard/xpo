@@ -158,12 +158,25 @@ impl QuestionSpec {
     }
 }
 
+/// One Python package a workflow recommends, as `packages` in its YAML catalog.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub(crate) struct PackageSpec {
+    /// Distribution name, as `uv pip list` prints it (`scikit-learn`).
+    pub(crate) package: String,
+    /// Import name (`sklearn`).
+    pub(crate) import: String,
+    /// What the workflow uses the package for.
+    pub(crate) purpose: String,
+}
+
 #[derive(Debug, Deserialize)]
 struct RawWorkflowYaml {
     #[serde(default)]
     facts: Vec<FactSpec>,
     #[serde(default)]
     questions: Vec<QuestionSpec>,
+    #[serde(default)]
+    packages: Vec<PackageSpec>,
 }
 
 /// Loaded metadata for one domain workflow.
@@ -175,6 +188,7 @@ pub(crate) struct WorkflowCatalog {
     pub(crate) facts_script: String,
     pub(crate) facts: Vec<FactSpec>,
     pub(crate) questions: Vec<QuestionSpec>,
+    pub(crate) packages: Vec<PackageSpec>,
 }
 
 /// Embedded Markdown analysis playbook.
@@ -275,6 +289,7 @@ fn parse_workflow_catalog(kind: WorkflowKind) -> Result<WorkflowCatalog> {
         facts_script: kind.facts_script().to_string(),
         facts: parsed.facts,
         questions: parsed.questions,
+        packages: parsed.packages,
     })
 }
 

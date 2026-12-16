@@ -2,7 +2,6 @@
 //! all 6 `xpo` domain workflow surveys, and open SQLite ledger debt.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use anyhow::Result;
 use schemars::JsonSchema;
@@ -12,6 +11,7 @@ use serde_json::{Value, json};
 use crate::catalog::WorkflowKind;
 use crate::domains::{Coverage, DomainFinding, parse_python_files, scan_parsed_files};
 use crate::ledger::{LedgerDebtSummary, inspect_debt};
+use crate::xpd::{self, Launcher, XPD_LATEST};
 
 /// Result of shelling out to `uvx xpd@latest check --format json` or `$XPD_BIN check`.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -96,9 +96,6 @@ pub(crate) fn audit_project(paths: &[PathBuf], db: &Path) -> Result<AuditReport>
     })
 }
 
-/// Published scanner launched when `XPD_BIN` is unset, as separate `uvx` arguments.
-const XPD_LATEST: &str = "xpd@latest";
-
 fn failed_check(binary: String, binary_args: Vec<String>, error: String) -> XpdCheckSummary {
     XpdCheckSummary {
         binary,
@@ -114,78 +111,30 @@ fn failed_check(binary: String, binary_args: Vec<String>, error: String) -> XpdC
 /// Launches `uvx xpd@latest check`, or the one executable path in `XPD_BIN` for a deliberate
 /// checkout build. A bare name or empty `XPD_BIN` fails rather than being looked up on `PATH`.
 fn run_xpd_check(paths: &[PathBuf]) -> XpdCheckSummary {
-    let override_bin = std::env::var_os("XPD_BIN").map(PathBuf::from);
-    let overridden = override_bin.is_some();
-    let (program, binary_args) = match override_bin {
-        None => (PathBuf::from("uvx"), vec![XPD_LATEST.to_owned()]),
-        Some(path) if path.parent().is_some_and(|dir| !dir.as_os_str().is_empty()) => {
-            (path, Vec::new())
-        }
-        Some(path) => {
-            let shown = path.display().to_string();
+    let launcher = match Launcher::from_env() {
+        Ok(launcher) => launcher,
+        Err(shown) => {
             let error = format!(
                 "xpo-audit: XPD_BIN={shown:?} is not the path of one xpd executable, such as ./target/release/xpd; unset XPD_BIN to launch uvx {XPD_LATEST}"
             );
             return failed_check(shown, Vec::new(), error);
         }
     };
-    let bin = program.display().to_string();
-    let launch = std::iter::once(bin.as_str())
-        .chain(binary_args.iter().map(String::as_str))
-        .collect::<Vec<_>>()
-        .join(" ");
-    let mut cmd = Command::new(&program);
-    cmd.args(&binary_args).arg("check");
-    for p in paths {
-        cmd.arg(p);
-    }
-    cmd.args(["--format", "json"]);
-    match cmd.output() {
-        Ok(output) => {
-            let parsed = serde_json::from_slice::<Value>(&output.stdout);
-            let issues = parsed
-                .as_ref()
-                .ok()
-                .and_then(|v| v.get("issues"))
-                .and_then(Value::as_array);
-            let exit_code = output.status.code();
-            let ok = issues.is_some_and(|items| {
-                items.iter().all(Value::is_object)
-                    && (exit_code == Some(0) || (exit_code == Some(1) && !items.is_empty()))
-            });
-            let error = (!ok).then(|| {
-                format!(
-                    "{launch} {}: {}: {}",
-                    output.status,
-                    parsed.as_ref().err().map_or_else(
-                        || "invalid issues envelope or status".to_owned(),
-                        ToString::to_string
-                    ),
-                    String::from_utf8_lossy(&output.stderr).trim()
-                )
-            });
-            XpdCheckSummary {
-                binary: bin,
-                binary_args,
-                ok,
-                exit_code,
-                findings_count: issues.map_or(0, Vec::len),
-                issues: issues.cloned().unwrap_or_default(),
-                error,
-            }
-        }
-        Err(err) => {
-            let hint = if overridden {
-                "check the XPD_BIN executable path"
-            } else {
-                "install uv so uvx is on PATH, or set XPD_BIN to the path of an xpd executable"
-            };
-            failed_check(
-                bin,
-                binary_args,
-                format!("xpo-audit: failed to invoke {launch}: {err}; {hint}"),
-            )
-        }
+    let binary = launcher.program.display().to_string();
+    match xpd::check(&launcher, paths) {
+        Ok((exit_code, issues)) => XpdCheckSummary {
+            binary,
+            binary_args: launcher.args,
+            ok: true,
+            exit_code,
+            findings_count: issues.len(),
+            issues,
+            error: None,
+        },
+        Err(err) => XpdCheckSummary {
+            exit_code: err.exit_code,
+            ..failed_check(binary, launcher.args, format!("xpo-audit: {}", err.message))
+        },
     }
 }
 

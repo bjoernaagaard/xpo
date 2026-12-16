@@ -1,6 +1,6 @@
 # Model selection, validation, asymmetric scoring and MAPIE uncertainty
 
-Use `xpd modeling` after `xpd feature-engineering` to choose model families, compare global vs grouped or hierarchical predictors, select time-series or purged splitters, configure nested CV optimizers (including Optuna), align custom or asymmetric scorers with business costs, calibrate probabilities, and make an explicit MAPIE conformal uncertainty decision.
+Use the `modeling` workflow of `xpo` after its `feature-engineering` workflow to choose model families, compare global vs grouped or hierarchical predictors, select time-series or purged splitters, configure nested CV optimizers (including Optuna), align custom or asymmetric scorers with business costs, calibrate probabilities, and make an explicit MAPIE conformal uncertainty decision.
 
 ## Asks
 
@@ -316,11 +316,15 @@ def pymc_hierarchical_posterior_predictive(
 
 ## Commands
 
-1. Run `xpd modeling --questions --format json` to inspect the checklist, including the scoring and feature exclusion questions.
-2. Run `xpd modeling <paths> --limit 0 --format json --adapter adapter.py` to measure `estimator_profile`, multi-family `candidates`, `residuals` (bias, heteroscedasticity, extrapolation), `group_performance`, `weight_diagnostics` (Kish `ess`, `ess_share`, `max_to_median_ratio`, `eval_weighted`), `purge_gap`, Brier/log-loss/ECE calibration, and MAPIE conformal or quantile-forest coverage (MWI and SSC). Inspect `packages.installed` and `packages.missing` in the ledger output first; when a missing recommended package (`glum`, `interpret`, `optbinning`, `skore`, `model-diagnostics`, `optuna-integration`, `mapie`, `quantile-forest`, `venn-abers`, `pymc`, `shap`, `fippy`, `effector`, etc.) fits the task, ask the user whether to add it (for example `uv add <package>` or `uv add "pymc[nutpie]"`) before falling back to hand-rolled manual code. For local prediction attribution, held-out predictive feature importance, and feature-response curves, see `xpd api xpd/recipe/model-explanation`. Keep the final test set out of the adapter.
-3. Commit the code and adapter, run `xpd modeling start <paths> --check "git diff --check" --adapter adapter.py`, then iterate through `plan -> approve -> gate -> status -> finish`.
+1. `uvx xpo@latest catalog modeling --format json` (MCP `workflow_catalog` with `workflow: "modeling"`) lists the facts, checklist questions and recommended `packages`.
+2. `uvx xpo@latest workflow survey modeling <paths> --format json` (MCP `workflow_survey`) reports `findings`, `open_questions`, `coverage` and the `packages` inventory without writing the ledger. Inspect `packages.installed` and `packages.missing` first; when a missing recommended package (`glum`, `interpret`, `optbinning`, `skore`, `model-diagnostics`, `optuna-integration`, `mapie`, `quantile-forest`, `venn-abers`, `pymc`, `shap`, `fippy`, `effector`, etc.) fits the task, ask the user whether to add it (for example `uv add <package>` or `uv add "pymc[nutpie]"`) before falling back to hand-rolled manual code.
+3. `uvx xpo@latest workflow start modeling <paths> --format json` (MCP `workflow_start`) records a durable run in `.xpo/ledger.sqlite` with the same findings and questions. It refuses Python files it cannot read.
+4. Answer each question with evidence through `uvx xpo@latest workflow answer <run_id> <question_id> "<reason>"` (MCP `workflow_answer`), and resume with `uvx xpo@latest workflow status <run_id>` (MCP `workflow_status`).
+5. `uvx xpo@latest workflow finish <run_id>` (MCP `workflow_finish`) closes the run. It refuses a run that still holds findings or unanswered questions: fix the code and start a new run, or pass `--force` to close it with them on record.
 
-For compatible pipelines, cite the `xpd check`, `xpd equiv`, and MCP `discovery_gate` results at the reviewed commit.
+Answer the checklist with measured evidence on development folds: estimator profile and candidate families, residuals (bias, heteroscedasticity, extrapolation), group performance, weight diagnostics (Kish ESS, `max_to_median_ratio`), purge gap, Brier/log-loss/ECE calibration, and MAPIE conformal or quantile-forest coverage. Keep the final test set out of that evidence. For local prediction attribution, held-out predictive feature importance, and feature-response curves, see the `model-explanation` playbook (xpo MCP `workflow_catalog` with `playbook: "model-explanation"`).
+
+For compatible pipelines, cite the `xpd check`, `xpd equiv`, and xpd MCP `discovery_gate` results at the reviewed commit.
 
 ## Rules
 

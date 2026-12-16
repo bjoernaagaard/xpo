@@ -208,3 +208,18 @@ dispositions:
   - {"id": "tslearn/dbscan-unnormalized-softdtw", "source": "tslearn/dbscan-unnormalized-softdtw", "instruction": "Use metric='softdtw_normalized' instead of 'softdtw' in TimeSeriesDBSCAN.", "disposition": {"kind": "rule", "rule": "tslearn/dbscan-unnormalized-softdtw", "surface": "feature-engineering and existing xpd check"}}
   - {"id": "tslearn/scaler-inverse-per-timeseries", "source": "tslearn/scaler-inverse-per-timeseries", "instruction": "Pass per_timeseries=False to tslearn scalers when calling inverse_transform.", "disposition": {"kind": "rule", "rule": "tslearn/scaler-inverse-per-timeseries", "surface": "feature-engineering and existing xpd check"}}
   - {"id": "tslearn/imputer-constant-missing-value", "source": "tslearn/imputer-constant-missing-value", "instruction": "Pass an explicit value= when using TimeSeriesImputer(method='constant').", "disposition": {"kind": "rule", "rule": "tslearn/imputer-constant-missing-value", "surface": "feature-engineering and existing xpd check"}}
+packages:
+  - {package: "scikit-learn", import: "sklearn", purpose: "Pipeline, SplineTransformer, TargetEncoder, TransformedTargetRegressor"}
+  - {package: "skrub", import: "skrub", purpose: "TableVectorizer, GapEncoder, MinHashEncoder, DatetimeEncoder, SquashingScaler"}
+  - {package: "feature-engine", import: "feature_engine", purpose: "cyclical, relative, lag/window forecasting, encoding, and selection transformers"}
+  - {package: "scikit-lego", import: "sklego", purpose: "MonotonicSplineTransformer, IntervalEncoder, GroupedTransformer, DecayEstimator"}
+  - {package: "optbinning", import: "optbinning", purpose: "OptimalBinning, ContinuousOptimalBinning, and BinningProcess for constrained monotonic binning and WoE/mean linearization"}
+  - {package: "interpret", import: "interpret", purpose: "EBMPreprocessor and glassbox EBM shape curves and interaction screening"}
+  - {package: "category-encoders", import: "category_encoders", purpose: "CatBoostEncoder, GLMMEncoder, QuantileEncoder, and NestedCVWrapper"}
+  - {package: "utilsforecast", import: "utilsforecast", purpose: "Fourier, time features, and future_exog_to_historic panel transforms"}
+  - {package: "coreforecast", import: "coreforecast", purpose: "panel lag transforms and LocalBoxCoxScaler / LocalRobustScaler"}
+  - {package: "mlforecast", import: "mlforecast", purpose: "panel lag_transforms, target_transforms, and weight_col routing"}
+  - {package: "formulaic", import: "formulaic", purpose: "formula-based interaction and basis matrices"}
+  - {package: "fippy", import: "fippy", purpose: "held-out feature and feature-group predictive importance (LOCO, CFI, SAGE)"}
+  - {package: "effector", import: "effector", purpose: "ALE/RHALE feature-response curves and heterogeneous operating-regime discovery"}
+  - {package: "tslearn", import: "tslearn", purpose: "time-series resampling, curve scaling, synchronization, SAX/PAA representations, and DTW analog retrieval"}

@@ -16,7 +16,10 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::catalog::{Catalog, WorkflowKind, ensure_parent_dir, require_non_empty_reason};
-use crate::domains::{Coverage, DomainFinding, parse_python_files, scan_parsed_files};
+use crate::domains::{
+    Coverage, DomainFinding, parse_python_files, scan_parsed_files, xpd_data_prep_findings,
+};
+use crate::packages::{WorkflowPackages, inventory, project_dir};
 use crate::rusqlite_provider::RusqliteProvider;
 
 /// Lifecycle status of a persisted workflow ledger run.
@@ -66,6 +69,9 @@ pub(crate) struct SurveyReport {
     pub(crate) coverage: Coverage,
     pub(crate) findings: Vec<DomainFinding>,
     pub(crate) open_questions: Vec<OpenQuestion>,
+    /// Recommended packages of the workflow catalog, installed or missing in the project `.venv`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) packages: Option<WorkflowPackages>,
 }
 
 /// Full state of one durable ledger run persisted in SQLite alongside Duroxide.
@@ -82,6 +88,9 @@ pub(crate) struct RunState {
     pub(crate) answers: BTreeMap<String, String>,
     pub(crate) created_at_ms: i64,
     pub(crate) updated_at_ms: i64,
+    /// Packages inventory measured when the run started; only `start` returns it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) packages: Option<WorkflowPackages>,
 }
 
 /// Compact summary of one persisted ledger run.
@@ -198,8 +207,15 @@ pub(crate) fn survey_workflow(
 ) -> Result<SurveyReport> {
     let catalog = Catalog::load()?;
     let wf = catalog.workflow(workflow);
-    let (files, coverage) = parse_python_files(paths);
-    let findings = scan_parsed_files(workflow, &files);
+    let (files, mut coverage) = parse_python_files(paths);
+    let mut findings = scan_parsed_files(workflow, &files);
+    let project = project_dir(paths);
+    if workflow == WorkflowKind::DataPrep && !files.is_empty() {
+        match xpd_data_prep_findings(paths, &project) {
+            Ok(found) => findings.extend(found),
+            Err(err) => coverage.skipped.push(format!("xpd check: {err:#}")),
+        }
+    }
     let mut open_questions = wf
         .questions
         .iter()
@@ -222,6 +238,7 @@ pub(crate) fn survey_workflow(
         coverage,
         findings,
         open_questions,
+        packages: inventory(&wf.packages, &project),
     })
 }
 
@@ -267,7 +284,13 @@ pub(crate) async fn start_run(
     db: &Path,
     series_facts: Option<&Path>,
 ) -> Result<RunState> {
-    let survey = survey_workflow(workflow, paths, series_facts)?;
+    // The survey launches xpd and uv, so keep it off the async workers.
+    let survey = {
+        let paths = paths.to_vec();
+        let facts = series_facts.map(Path::to_path_buf);
+        tokio::task::spawn_blocking(move || survey_workflow(workflow, &paths, facts.as_deref()))
+            .await??
+    };
     if !survey.coverage.complete() {
         bail!("incomplete Python coverage: {:?}", survey.coverage);
     }
@@ -302,7 +325,9 @@ pub(crate) async fn start_run(
         ],
     )?;
 
-    load_run_with_conn(&conn, &run_id, db)
+    let mut state = load_run_with_conn(&conn, &run_id, db)?;
+    state.packages = survey.packages;
+    Ok(state)
 }
 
 /// Loads one persisted ledger run from `db`.
@@ -426,6 +451,7 @@ fn load_run_with_conn(conn: &Connection, run_id: &str, db: &Path) -> Result<RunS
         answers,
         created_at_ms,
         updated_at_ms,
+        packages: None,
     })
 }
 

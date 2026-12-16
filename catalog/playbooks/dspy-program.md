@@ -1,6 +1,6 @@
-# Build and review DSPy 3.5 programs with xpd dspy
+# Build and review DSPy 3.5 programs with xpo dspy
 
-Use `xpd dspy` to select the simplest, fastest DSPy 3.5 modules, typed signatures, adapters, concurrency primitives, and optimizers while enforcing LM/context hygiene through a recorded Duroxide ledger. Check the `packages` inventory (`dspy`, `pydantic`, `mlflow`, `dspy-monty-interpreter`, `optuna`) before falling back to manual wrappers.
+Use the `dspy` workflow of `xpo` to select the simplest, fastest DSPy 3.5 modules, typed signatures, adapters, concurrency primitives, and optimizers while enforcing LM/context hygiene through a recorded Duroxide ledger. Check the `packages` inventory (`dspy`, `pydantic`, `mlflow`, `dspy-monty-interpreter`, `optuna`) before falling back to manual wrappers.
 
 ## Asks
 
@@ -74,13 +74,13 @@ class BatchClassifier(dspy.Module):
 
 ## Commands
 
-1. Survey DSPy modules and findings with `xpd dspy <paths> --group-by module --all-modules --format json`. Add `--packet 1` for a context-budgeted review packet or `--adapter adapter.py` (`programs()`) for zero-LLM predictor inspection.
-2. Commit inputs and start a recorded Duroxide run with `xpd dspy start <paths> --all-modules --check "<project check>"` (add `--bench "<offline workload>"` to gate latency regressions).
-3. Record fixes, accepted findings, and checklist verdicts with `xpd dspy plan plan.json` (`xpd dspy approve <fix>` for interface changes).
-4. Commit one fix at a time and run `xpd dspy gate <fix>`. Use `xpd dspy status` to resume or `xpd dspy drop <fix> --reason "<why>"` after restoring the last kept commit.
-5. Close the run with `xpd dspy finish` once all fixes, findings, and checklist items are settled.
+1. `uvx xpo@latest catalog dspy --format json` (MCP `workflow_catalog` with `workflow: "dspy"`) lists the facts, checklist questions and recommended `packages`.
+2. `uvx xpo@latest workflow survey dspy <paths> --format json` (MCP `workflow_survey`) reports `findings`, `open_questions`, `coverage` and the `packages` inventory without writing the ledger.
+3. `uvx xpo@latest workflow start dspy <paths> --format json` (MCP `workflow_start`) records a durable run in `.xpo/ledger.sqlite` with the same findings and questions. It refuses Python files it cannot read.
+4. Answer each question with evidence through `uvx xpo@latest workflow answer <run_id> <question_id> "<reason>"` (MCP `workflow_answer`), and resume with `uvx xpo@latest workflow status <run_id>` (MCP `workflow_status`).
+5. `uvx xpo@latest workflow finish <run_id>` (MCP `workflow_finish`) closes the run. It refuses a run that still holds findings or unanswered questions: fix the code and start a new run, or pass `--force` to close it with them on record.
 
-Use `xpd find 'parallel batch predictor execution' --package dspy` and `xpd api dspy.Parallel` to verify DSPy 3.5.0 symbols against the bundled index.
+Use `uvx xpd@latest find 'parallel batch predictor execution' --package dspy` and `uvx xpd@latest find dspy.Parallel --exact` to verify DSPy 3.5.0 symbols against the bundled index, and `uvx xpd@latest check <paths> --format json` for the rules below.
 
 ## Rules
 

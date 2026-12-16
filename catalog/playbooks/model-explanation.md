@@ -1,8 +1,8 @@
 # Model explanation, predictive feature importance, and feature-response curves
 
-Separate explanation jobs on held-out validation rows after `xpd modeling`: use glassbox models (`interpret.glassbox.ExplainableBoostingRegressor` / `ExplainableBoostingClassifier` `explain_global()` and `explain_local()`, or `optbinning.scorecard.Counterfactual` for scorecard recourse) when intrinsic additive transparency fits, `shap.TreeExplainer` to break one tree prediction into signed feature contributions, `fippy.Explainer` (`loco`, `cfi`, `sage`) to measure what a feature or feature group adds to held-out accuracy, and `effector.ALE`, `effector.RHALE`, and `find_regions` (or `interpret.blackbox.LimeTabular` / `PartialDependence` seeded with training background rows) to trace how the model responds as a feature moves across operating regimes.
+Separate explanation jobs on held-out validation rows after the `modeling` workflow of `xpo`: use glassbox models (`interpret.glassbox.ExplainableBoostingRegressor` / `ExplainableBoostingClassifier` `explain_global()` and `explain_local()`, or `optbinning.scorecard.Counterfactual` for scorecard recourse) when intrinsic additive transparency fits, `shap.TreeExplainer` to break one tree prediction into signed feature contributions, `fippy.Explainer` (`loco`, `cfi`, `sage`) to measure what a feature or feature group adds to held-out accuracy, and `effector.ALE`, `effector.RHALE`, and `find_regions` (or `interpret.blackbox.LimeTabular` / `PartialDependence` seeded with training background rows) to trace how the model responds as a feature moves across operating regimes.
 
-Check `packages.installed` and `packages.missing` from `xpd modeling` first; if `interpret`, `optbinning`, `shap`, `fippy`, or `effector` is missing, ask the user whether to install it (for example `uv add interpret optbinning shap fippy effector`) before falling back to manual perturbation code.
+Check `packages.installed` and `packages.missing` from `uvx xpo@latest workflow survey modeling` first; if `interpret`, `optbinning`, `shap`, `fippy`, or `effector` is missing, ask the user whether to install it (for example `uv add interpret optbinning shap fippy effector`) before falling back to manual perturbation code.
 
 ## Asks
 
@@ -131,9 +131,9 @@ def explain_glassbox_ebm_and_counterfactual(
 
 ## Commands
 
-1. Run `xpd find "<task>"` or `xpd api shap.TreeExplainer`, `xpd api fippy.Explainer`, and `xpd api effector.ALE` to confirm exact signatures before writing explanation code.
-2. Run `xpd check <paths> --format json` to catch SHAP background leakage, raw-array plot calls, scalar fippy losses, missing `set_y_train`, missing conditional samplers, and invalid effector binners statically.
-3. Record the model-explanation evidence under the `model-explanation` question in `xpd modeling`.
+1. Run `uvx xpd@latest find "<task>"` or `uvx xpd@latest find shap.TreeExplainer --exact`, `uvx xpd@latest find fippy.Explainer --exact`, and `uvx xpd@latest find effector.ALE --exact` to confirm exact signatures before writing explanation code.
+2. Run `uvx xpd@latest check <paths> --format json` to catch SHAP background leakage, raw-array plot calls, scalar fippy losses, missing `set_y_train`, missing conditional samplers, and invalid effector binners statically.
+3. Record the model-explanation evidence as the answer to the `model-explanation` question of a `modeling` run: `uvx xpo@latest workflow answer <run_id> model-explanation "<evidence>"` (MCP `workflow_answer`).
 
 ## Rules
 

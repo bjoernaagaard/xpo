@@ -162,3 +162,9 @@ rules:
   pymc/deprecated-return-inferencedata-false: pack-rule
   pymc/deprecated-nuts-sampler-kwargs: pack-rule
   pymc/deprecated-root-namespace: pack-rule
+packages:
+  - {package: "cvxpy", import: "cvxpy", purpose: "disciplined convex programming formulations and solver diagnostics"}
+  - {package: "pymoo", import: "pymoo", purpose: "multi-objective optimization and Pareto hypervolume tracking"}
+  - {package: "skfolio", import: "skfolio", purpose: "portfolio optimization, purged cross-validation, and online search"}
+  - {package: "scipy", import: "scipy", purpose: "numerical optimization and linear algebra conditioning"}
+  - {package: "pymc", import: "pymc", purpose: "Bayesian posterior predictive scenario generation (pymc[nutpie]) for stochastic programming, CVaR, and chance-constrained optimization"}

@@ -45,3 +45,9 @@ rules:
   dspy/mipro-v2-invalid-auto: pack-rule
   dspy/single-threaded-eval: single-threaded-eval
   dspy/unbounded-react-iters: unbounded-react-iters
+packages:
+  - {package: "dspy", import: "dspy", purpose: "DSPy 3.5 modules, typed signatures, adapters, Parallel, Evaluate, and GEPA/MIPROv2 optimizers"}
+  - {package: "pydantic", import: "pydantic", purpose: "typed BaseModel output schemas for dspy.Signature and JSONAdapter"}
+  - {package: "mlflow", import: "mlflow", purpose: "DSPy tracing, experiment tracking, and registered program artifacts"}
+  - {package: "dspy-monty-interpreter", import: "dspy_monty_interpreter", purpose: "sandboxed Rust/WASM Python interpreter for dspy.RLM and dspy.Flex"}
+  - {package: "optuna", import: "optuna", purpose: "Bayesian hyperparameter search used by MIPROv2"}

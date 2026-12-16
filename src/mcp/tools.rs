@@ -362,7 +362,10 @@ pub(crate) async fn call_tool(
                 RootStep::Ready(r) => r,
                 RootStep::NeedInput(res) => return Ok(CallToolResponse::InputRequired(res)),
             };
-            let out = run_workflow_survey(&root, &input);
+            // The data-prep survey launches xpd and uv, so keep it off the async workers.
+            let out = tokio::task::spawn_blocking(move || run_workflow_survey(&root, &input))
+                .await
+                .map_err(|err| McpError::internal_error(err.to_string(), None))?;
             Ok(CallToolResponse::Complete(result_to_tool(out)?))
         }
         "audit_project" => {

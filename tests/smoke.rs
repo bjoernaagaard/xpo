@@ -410,6 +410,111 @@ fn audit_parses_published_issues_and_resumes_the_ledger() {
     assert_eq!(audit().get("next"), Some(&Value::Null), "finished run");
 }
 
+const PREP: &str = "import pandas as pd
+
+
+def load(path):
+    return pd.read_csv(path)
+
+
+def read_orders(path):
+    orders = load(path)
+    orders.dropna(inplace=True)
+    return orders.fillna(0)
+";
+
+fn kinds(report: &Value) -> BTreeSet<&str> {
+    list(&report["findings"])
+        .iter()
+        .map(|f| string(&f["kind"]))
+        .collect()
+}
+
+// A uv venv whose only distribution is pandas 3.0.0, read back by `uv pip list`.
+fn venv_with_pandas(p: &Project) {
+    output(
+        Command::new("uv")
+            .current_dir(p.root())
+            .args(["venv", "--quiet", ".venv"]),
+    );
+    let lib = p.root().join(".venv/lib");
+    let python = fs::read_dir(&lib)
+        .expect("venv lib")
+        .map(|e| e.expect("venv entry").path())
+        .find(|d| d.join("site-packages").is_dir())
+        .expect("site-packages");
+    let dist = python.join("site-packages/pandas-3.0.0.dist-info");
+    fs::create_dir(&dist).expect("dist-info");
+    fs::write(
+        dist.join("METADATA"),
+        "Metadata-Version: 2.1\nName: pandas\nVersion: 3.0.0\n",
+    )
+    .expect("METADATA");
+    fs::write(dist.join("RECORD"), "").expect("RECORD");
+}
+
+#[test]
+fn data_prep_merges_xpd_data_rules_and_lists_packages() {
+    let p = Project::new();
+    let path = p.uvx_only();
+    p.write("prep.py", PREP);
+    venv_with_pandas(&p);
+    let published = report(&mut p.audit("prep.py", &path));
+    let rules: BTreeSet<&str> = list(&published["xpd_check"]["issues"])
+        .iter()
+        .map(|i| string(&i["rule"]))
+        .collect();
+    assert!(rules.contains("generic-verb-name"), "{published}");
+    for survey in [
+        report(&mut p.xpo(&["workflow", "survey", "data-prep", "prep.py"])),
+        report(&mut p.workflow(&["start", "data-prep", "prep.py"])),
+    ] {
+        let found = kinds(&survey);
+        assert!(found.contains("no-inplace"), "{survey}");
+        assert!(found.contains("sentinel-or-zero-imputation"), "{survey}");
+        assert!(!found.contains("generic-verb-name"), "{survey}");
+        let inplace = list(&survey["findings"])
+            .iter()
+            .find(|f| f["kind"] == "no-inplace")
+            .expect("no-inplace");
+        assert_eq!(inplace["severity"], "warning", "{inplace}");
+        assert_eq!(inplace["location"], "prep.py:10", "{inplace}");
+        assert!(
+            string(&inplace["fix"]).contains("--rule pandas/no-inplace"),
+            "{inplace}"
+        );
+        let packages = &survey["packages"];
+        assert_eq!(
+            Path::new(string(&packages["venv"])),
+            p.root().canonicalize().expect("project root").join(".venv"),
+            "{packages}"
+        );
+        assert_eq!(
+            packages["installed"],
+            json!([{"package":"pandas","import":"pandas","version":"3.0.0",
+                    "purpose":"tabular data preparation and time-index operations"}]),
+            "{packages}"
+        );
+        assert!(
+            list(&packages["missing"])
+                .iter()
+                .any(|m| m["package"] == "skrub"),
+            "{packages}"
+        );
+        assert!(packages.get("error").is_none(), "{packages}");
+    }
+    let refused = report(
+        p.xpo(&["workflow", "survey", "data-prep", "prep.py"])
+            .env("XPD_BIN", p.root().join("absent")),
+    );
+    assert!(
+        list(&refused["coverage"]["skipped"])
+            .iter()
+            .any(|s| string(s).starts_with("xpd check: ")),
+        "{refused}"
+    );
+}
+
 #[test]
 fn quest_deduplicates_paths_and_routes_published_tools() {
     let p = Project::new();

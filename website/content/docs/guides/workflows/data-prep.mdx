@@ -12,9 +12,33 @@ uvx xpo@latest workflow survey data-prep src/ --format json
 uvx xpo@latest workflow start data-prep src/ --format json
 ```
 
-## Built-in AST checks
+## Findings
 
-`xpo` automatically checks for: `sentinel-or-zero-imputation, unscoped-drop-duplicates`.
+`xpo` checks for `sentinel-or-zero-imputation` and `unscoped-drop-duplicates` itself. It also runs `uvx xpd@latest check` on the same paths and adds every issue whose rule `uvx xpd@latest catalog --category data` lists, such as `no-inplace`, `apply-cast` or `merge-without-validate`. Generic Python lint stays out of the data-prep ledger. Each such finding has:
+
+| Field | Value |
+| --- | --- |
+| `kind` | the xpd rule ID, such as `no-inplace` |
+| `severity` | `blocking` for an xpd `error`, otherwise `warning` |
+| `location` | `file:line` as xpd reports it |
+| `detail` | the xpd message |
+| `fix` | the `xpd fix ... --rule <package>/<rule>` command for a fixable rule, otherwise the rule page |
+
+When xpd cannot run, `coverage.skipped` names the reason, and `workflow start` refuses the incomplete survey. `XPD_BIN` selects a checkout build, as for `xpo audit`.
+
+## Packages inventory
+
+`workflow survey` and `workflow start` return `packages`: the workflow's recommended packages, read from the nearest `.venv` at or above the surveyed paths with `uv pip list --format json --python <venv>`.
+
+| Field | Value |
+| --- | --- |
+| `packages.venv` | path of the `.venv` read, or `null` when there is none |
+| `packages.installed[]` | `package`, `import`, `version`, `purpose` |
+| `packages.missing[]` | `package`, `import`, `purpose` |
+| `packages.policy` | what to do about a missing package |
+| `packages.error` | present only when `uv pip list` failed; every package is then listed as missing |
+
+The field `read.graph.pipelines[]`, the step-to-column map and its source columns, is reserved for a later release and is not returned yet.
 
 ## Full catalog and playbook
 

@@ -2,7 +2,7 @@
 
 Use a chronological holdout to score a forecast hierarchy. Backtest the statistical baseline on earlier windows, check that the machine learning model has future features for each date, and pass fitted base forecasts to MinTrace before scoring the reconciled forecasts. The example uses two made-up store series and their total.
 
-Before fitting, use `xpd time-series start` and the bare `xpd time-series` list to inspect the series. Check the `packages` inventory it prints (`statsmodels`, `arch`, `statsforecast`, `mlforecast`, `hierarchicalforecast`, `utilsforecast`, `tslearn`); if a fitting package is missing, ask the user whether to install it before falling back to manual code. For signed/negative-valued series such as power prices where `log` and Box-Cox fail, stabilize variance with `feature_engine.transformation.ArcSinhTransformer` (or causal `mlforecast` `SeasonalRollingMean` / `SeasonalRollingStd` and `coreforecast` `LocalRobustScaler`); for phase-shifted curves or analog-day regimes, cluster or retrieve curves with `tslearn` (`TimeSeriesKMeans`, `KNeighborsTimeSeries`, `cdist_dtw`). Record decisions with `xpd time-series plan`, use `approve`, `gate` or `drop` for fixes, and use `status` and `finish` to close the review.
+Before fitting, run `uvx xpo@latest workflow survey time-series <paths>` (MCP `workflow_survey`) to inspect the series findings and questions. Check the `packages` inventory it returns (`statsmodels`, `arch`, `statsforecast`, `mlforecast`, `hierarchicalforecast`, `utilsforecast`, `tslearn`); if a fitting package is missing, ask the user whether to install it before falling back to manual code. For signed/negative-valued series such as power prices where `log` and Box-Cox fail, stabilize variance with `feature_engine.transformation.ArcSinhTransformer` (or causal `mlforecast` `SeasonalRollingMean` / `SeasonalRollingStd` and `coreforecast` `LocalRobustScaler`); for phase-shifted curves or analog-day regimes, cluster or retrieve curves with `tslearn` (`TimeSeriesKMeans`, `KNeighborsTimeSeries`, `cdist_dtw`). Record decisions in a durable run with `uvx xpo@latest workflow start time-series <paths>`, answer each question with `workflow answer`, resume with `workflow status`, and close the review with `workflow finish`. Pass `--series-facts <file>` with the measured panel facts (`series[].unique_id`, `series[].unsupported_periods`, `varying_columns`) to add per-series history and future-driver questions.
 
 ## Asks
 
@@ -147,7 +147,7 @@ if __name__ == "__main__":
 
 ## Commands
 
-1. Save the code as `nixtla_forecasting.py` and run `xpd check nixtla_forecasting.py`.
+1. Save the code as `nixtla_forecasting.py` and run `uvx xpd@latest check nixtla_forecasting.py`.
 2. Run `uv run --python 3.13 nixtla_forecasting.py`. Expect three groups, seven coherent dates, two backtest cutoffs, three holdout scores, and 21 ML prediction intervals.
 
 ## Rules
