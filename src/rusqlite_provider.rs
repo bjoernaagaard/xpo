@@ -12,7 +12,6 @@
     clippy::cast_sign_loss,
     clippy::cognitive_complexity,
     clippy::expect_used,
-    clippy::fn_params_excessive_bools,
     clippy::format_push_string,
     clippy::manual_let_else,
     clippy::match_same_arms,

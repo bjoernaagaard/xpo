@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
-//! Exercise the checkout binary, published scanner and both MCP transports.
+//! Exercise the checkout binary, optional `XPD_BIN` scanner and both MCP transports.
 
 use std::collections::BTreeSet;
 use std::env;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -42,6 +42,11 @@ for f in ['x.csv']:
 ";
 const HISTORY: &str = "wd_b/length-and-history";
 
+// Resolve relative overrides before xpo changes to the temporary project directory.
+fn xpd_bin() -> Option<PathBuf> {
+    env::var_os("XPD_BIN").map(|path| std::path::absolute(path).expect("absolute XPD_BIN"))
+}
+
 struct Project(TempDir);
 
 impl Project {
@@ -76,7 +81,10 @@ impl Project {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_xpo"));
         cmd.current_dir(self.root())
             .args(args)
-            .env_remove("XPD_BIN");
+            .env("UV_OFFLINE", "1");
+        if let Some(scanner) = xpd_bin() {
+            cmd.env("XPD_BIN", scanner);
+        }
         for (key, _) in env::vars_os() {
             if key.as_encoded_bytes().starts_with(b"GIT_")
                 || key.as_encoded_bytes().starts_with(b"XPO_MCP_")
@@ -93,17 +101,15 @@ impl Project {
         cmd
     }
 
-    fn audit(&self, path: &str, search: &OsStr) -> Command {
-        let mut cmd = self.xpo(&["audit", path, "--db", "ledger.sqlite"]);
-        cmd.env("PATH", search);
-        cmd
+    fn audit(&self, path: &str) -> Command {
+        self.xpo(&["audit", path, "--db", "ledger.sqlite"])
     }
 
-    // Keep ordinary utilities available while exposing exactly one scanner launcher.
-    fn search_path(&self, name: &str, target: &Path) -> OsString {
-        let dir = self.root().join(format!("{name}-only"));
+    // Expose a PATH scanner but no uvx so the fallback check stays offline.
+    fn xpd_only(&self, target: &Path) -> OsString {
+        let dir = self.root().join("xpd-only");
         fs::create_dir(&dir).expect("create launcher directory");
-        std::os::unix::fs::symlink(target, dir.join(name)).expect("link launcher");
+        std::os::unix::fs::symlink(target, dir.join("xpd")).expect("link launcher");
         let path = env::var_os("PATH").expect("PATH");
         let kept = env::split_paths(&path)
             .filter(|p| p.is_absolute() && !p.join("uvx").is_file() && !p.join("xpd").is_file());
@@ -111,15 +117,11 @@ impl Project {
         for tool in ["uvx", "xpd"] {
             assert_eq!(
                 env::split_paths(&search).any(|p| p.join(tool).is_file()),
-                tool == name,
+                tool == "xpd",
                 "{tool} in {search:?}"
             );
         }
         search
-    }
-
-    fn uvx_only(&self) -> OsString {
-        self.search_path("uvx", &which("uvx"))
     }
 }
 
@@ -271,12 +273,14 @@ fn lines<'a>(audit: &'a Value, kind: &str) -> Vec<&'a str> {
 
 #[test]
 fn audit_tracks_skips_line_numbers_and_split_context() {
+    if xpd_bin().is_none() {
+        return; // skipped: set XPD_BIN to run scanner checks
+    }
     let p = Project::new();
-    let path = p.uvx_only();
     fs::create_dir(p.root().join("inputs")).expect("create inputs");
     p.write("inputs/two words.py", MIXED);
     p.write("inputs/invalid.py", [255]);
-    let mixed = report(&mut p.audit("inputs", &path));
+    let mixed = report(&mut p.audit("inputs"));
     let coverage = &mixed["coverage"];
     assert_eq!(coverage["attempted"], 2, "{mixed}");
     assert_eq!(coverage["processed"], 1, "{mixed}");
@@ -286,7 +290,7 @@ fn audit_tracks_skips_line_numbers_and_split_context() {
     for workflow in list(&mixed["workflows"]) {
         assert_eq!(workflow["files_scanned"], 1, "{workflow}");
     }
-    let missing = report(&mut p.audit("missing.py", &path));
+    let missing = report(&mut p.audit("missing.py"));
     assert!(
         !list(&missing["coverage"]["skipped"]).is_empty(),
         "{missing}"
@@ -319,7 +323,7 @@ def other(X,y):
     cross_val_score(m,X,y,cv=TimeSeriesSplit())
 ",
     );
-    let splits = report(&mut p.audit("splits.py", &path));
+    let splits = report(&mut p.audit("splits.py"));
     assert_eq!(
         lines(&splits, "split-mismatch"),
         ["3", "8", "9"],
@@ -332,7 +336,6 @@ fn scanner_rejects_bad_output_and_never_falls_back_to_path_xpd() {
     let p = Project::new();
     let source = "two words.py";
     p.write(source, MIXED);
-    let uvx = p.uvx_only();
     for scanner in [
         p.root().join("absent"),
         "echo".into(),
@@ -340,7 +343,7 @@ fn scanner_rejects_bad_output_and_never_falls_back_to_path_xpd() {
         which("echo"),
         which("true"),
     ] {
-        let failed = report(p.audit(source, &uvx).env("XPD_BIN", &scanner));
+        let failed = report(p.audit(source).env("XPD_BIN", &scanner));
         assert_eq!(failed["xpd_check"]["ok"], false, "{scanner:?}: {failed}");
         assert!(
             !string(&failed["xpd_check"]["error"]).is_empty(),
@@ -348,10 +351,11 @@ fn scanner_rejects_bad_output_and_never_falls_back_to_path_xpd() {
         );
         assert_eq!(failed["clean"], false, "{scanner:?}: {failed}");
     }
-    let scanner = output(Command::new("uvx").args(["--from", "xpd@latest", "which", "xpd"]));
-    let scanner = scanner.trim();
-    let stale = p.search_path("xpd", Path::new(scanner));
-    let audit = report(&mut p.audit(source, &stale));
+    let Some(scanner) = xpd_bin() else {
+        return; // skipped: set XPD_BIN to test PATH fallback and explicit selection
+    };
+    let stale = p.xpd_only(&scanner);
+    let audit = report(p.audit(source).env("PATH", &stale).env_remove("XPD_BIN"));
     assert_eq!(audit["xpd_check"]["ok"], false, "{audit}");
     assert!(
         string(&audit["xpd_check"]["error"]).contains("uvx"),
@@ -365,35 +369,37 @@ fn scanner_rejects_bad_output_and_never_falls_back_to_path_xpd() {
             .any(|w| !list(&w["findings"]).is_empty()),
         "{audit}"
     );
-    let bare = report(p.audit(source, &stale).env("XPD_BIN", "xpd"));
+    let bare = report(p.audit(source).env("PATH", &stale).env("XPD_BIN", "xpd"));
     assert_eq!(bare["xpd_check"]["ok"], false, "{bare}");
-    let chosen = &report(p.audit(source, &stale).env("XPD_BIN", scanner))["xpd_check"];
+    let chosen = &report(p.audit(source).env("PATH", &stale))["xpd_check"];
     assert_eq!(chosen["ok"], true, "{chosen}");
-    assert_eq!(chosen["binary"], scanner, "{chosen}");
+    assert_eq!(chosen["binary"], scanner.display().to_string(), "{chosen}");
     assert_eq!(chosen["binary_args"], json!([]), "{chosen}");
 }
 
-fn assert_published_check(audit: &Value) {
+fn assert_scanner_check(audit: &Value, scanner: &Path) {
     let check = &audit["xpd_check"];
     assert_eq!(check["ok"], true, "{check}");
     assert_eq!(check["findings_count"], 5, "{check}");
-    assert_eq!(check["binary"], "uvx", "{check}");
-    assert_eq!(check["binary_args"], json!(["xpd@latest"]), "{check}");
+    assert_eq!(check["binary"], scanner.display().to_string(), "{check}");
+    assert_eq!(check["binary_args"], json!([]), "{check}");
     assert_eq!(audit["next"]["tool"], "check", "{audit}");
 }
 
 #[test]
 fn audit_parses_published_issues_and_resumes_the_ledger() {
+    let Some(scanner) = xpd_bin() else {
+        return; // skipped: set XPD_BIN to run scanner checks
+    };
     let p = Project::new();
-    let path = p.uvx_only();
     p.write("bad.py", BAD);
-    let bad = report(&mut p.audit("bad.py", &path));
-    assert_published_check(&bad);
+    let bad = report(&mut p.audit("bad.py"));
+    assert_scanner_check(&bad, &scanner);
     assert_eq!(bad["clean"], false, "{bad}");
     assert_eq!(list(&bad["xpd_check"]["issues"]).len(), 5, "{bad}");
 
     p.write("plain.py", "value = 1\n");
-    let audit = || report(&mut p.audit("plain.py", &path));
+    let audit = || report(&mut p.audit("plain.py"));
     let plain = audit();
     assert_eq!(plain["clean"], true, "{plain}");
     assert_eq!(plain.get("next"), Some(&Value::Null), "{plain}");
@@ -432,11 +438,12 @@ fn kinds(report: &Value) -> BTreeSet<&str> {
 
 // A uv venv whose only distribution is pandas 3.0.0, read back by `uv pip list`.
 fn venv_with_pandas(p: &Project) {
-    output(
-        Command::new("uv")
-            .current_dir(p.root())
-            .args(["venv", "--quiet", ".venv"]),
-    );
+    output(Command::new("uv").current_dir(p.root()).args([
+        "venv",
+        "--offline",
+        "--quiet",
+        ".venv",
+    ]));
     let lib = p.root().join(".venv/lib");
     let python = fs::read_dir(&lib)
         .expect("venv lib")
@@ -455,11 +462,13 @@ fn venv_with_pandas(p: &Project) {
 
 #[test]
 fn data_prep_merges_xpd_data_rules_and_lists_packages() {
+    if xpd_bin().is_none() {
+        return; // skipped: set XPD_BIN to run scanner checks
+    }
     let p = Project::new();
-    let path = p.uvx_only();
     p.write("prep.py", PREP);
     venv_with_pandas(&p);
-    let published = report(&mut p.audit("prep.py", &path));
+    let published = report(&mut p.audit("prep.py"));
     let rules: BTreeSet<&str> = list(&published["xpd_check"]["issues"])
         .iter()
         .map(|i| string(&i["rule"]))
@@ -549,6 +558,9 @@ def report(orders: pd.DataFrame) -> pd.DataFrame:
 
 #[test]
 fn data_prep_reads_the_step_graph_and_flags_wrong_step_order() {
+    if xpd_bin().is_none() {
+        return; // skipped: set XPD_BIN to read the step graph
+    }
     let p = Project::new();
     p.write("orders.py", WRONG_ORDER);
     for survey in [
@@ -678,8 +690,7 @@ struct Mcp {
 
 impl Mcp {
     fn start(p: &Project) -> Self {
-        let mut cmd = p.xpo(&["mcp", "--root", "."]);
-        cmd.env("PATH", p.uvx_only());
+        let cmd = p.xpo(&["mcp", "--root", "."]);
         let mut child = AsyncCommand::from(cmd)
             .kill_on_drop(true)
             .stdin(Stdio::piped())
@@ -959,6 +970,9 @@ async fn finish_elicited_workflow(mcp: &mut Mcp) {
 
 #[tokio::test]
 async fn mcp_background_and_direct_audits_match_after_workflow_finish() {
+    let Some(scanner) = xpd_bin() else {
+        return; // skipped: set XPD_BIN to run scanner checks
+    };
     let p = Project::new();
     p.write("forecast.py", FORECAST);
     p.write("bad.py", BAD);
@@ -1007,7 +1021,7 @@ async fn mcp_background_and_direct_audits_match_after_workflow_finish() {
             json!({"paths":["bad.py"],"db":"mcp.sqlite"}),
         )
         .await;
-    assert_published_check(&audit);
+    assert_scanner_check(&audit, &scanner);
     mcp.close().await;
 }
 

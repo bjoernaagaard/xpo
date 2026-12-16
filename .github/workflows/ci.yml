@@ -27,6 +27,7 @@ jobs:
           mise trust --quiet
           mise install --yes
           mise bin-paths >> "$GITHUB_PATH"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           mise env --dotenv >> "$GITHUB_ENV"
       - name: Resolve the published xpd scanner that audits launch
         run: uvx xpd@latest --version

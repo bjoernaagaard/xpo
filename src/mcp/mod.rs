@@ -321,6 +321,10 @@ pub(crate) async fn run_mcp_server(policy: ProjectPolicy, options: McpOptions) -
     }
 }
 
+#[allow(
+    clippy::print_stderr,
+    reason = "report the bound HTTP address to launchers without writing to MCP stdout"
+)]
 async fn run_http_server(
     policy: Arc<ProjectPolicy>,
     tasks: Arc<TaskManager>,
