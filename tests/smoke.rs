@@ -161,7 +161,15 @@ fn words(command: &Value) -> Vec<String> {
 #[test]
 fn cli_catalog_sidecar_and_forced_color() {
     let p = Project::new();
-    report(&mut p.xpo(&["catalog"]));
+    let catalog = report(&mut p.xpo(&["catalog"])).to_string();
+    assert!(!catalog.to_lowercase().contains("skill"), "{catalog}");
+    let data_prep = report(&mut p.xpo(&["catalog", "data-prep"]));
+    assert!(
+        list(&data_prep["questions"])
+            .iter()
+            .any(|q| q["id"] == "rewrite-equivalence" && string(&q["text"]).contains("xpd equiv")),
+        "{data_prep}"
+    );
     output(&mut p.xpo(&["sidecar"]));
     let styled = output(
         p.xpo(&["commands", "--format", "text"])
