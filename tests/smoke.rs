@@ -515,6 +515,103 @@ fn data_prep_merges_xpd_data_rules_and_lists_packages() {
     );
 }
 
+// `margin()` reads total_cost before `costs()` adds it, and `freight()` joins total_cost again.
+const WRONG_ORDER: &str = "import pandas as pd
+
+
+def margin(orders: pd.DataFrame) -> pd.DataFrame:
+    new = pd.DataFrame(index=orders.index).assign(
+        margin=orders[\"revenue\"] - orders[\"total_cost\"],
+    )
+    return orders.join(new)
+
+
+def costs(orders: pd.DataFrame) -> pd.DataFrame:
+    new = pd.DataFrame(index=orders.index).assign(
+        total_cost=orders[\"unit_cost\"] * orders[\"quantity\"],
+    )
+    return orders.join(new)
+
+
+def freight(orders: pd.DataFrame) -> pd.DataFrame:
+    new = pd.DataFrame(index=orders.index).assign(
+        total_cost=orders[\"unit_cost\"] * orders[\"quantity\"] + orders[\"shipping\"],
+    )
+    return orders.join(new)
+
+
+def report(orders: pd.DataFrame) -> pd.DataFrame:
+    orders = margin(orders)
+    orders = costs(orders)
+    orders = freight(orders)
+    return orders
+";
+
+#[test]
+fn data_prep_reads_the_step_graph_and_flags_wrong_step_order() {
+    let p = Project::new();
+    p.write("orders.py", WRONG_ORDER);
+    for survey in [
+        report(&mut p.xpo(&["workflow", "survey", "data-prep", "orders.py"])),
+        report(&mut p.workflow(&["start", "data-prep", "orders.py"])),
+    ] {
+        let pipelines = list(&survey["read"]["graph"]["pipelines"]);
+        assert_eq!(pipelines.len(), 1, "{survey}");
+        let pipeline = &pipelines[0];
+        assert_eq!(pipeline["name"], "report", "{pipeline}");
+        let steps: Vec<(&str, &Value, &Value)> = list(&pipeline["steps"])
+            .iter()
+            .map(|s| (string(&s["name"]), &s["reads"], &s["columns"]))
+            .collect();
+        assert_eq!(
+            steps,
+            [
+                (
+                    "margin",
+                    &json!(["revenue", "total_cost"]),
+                    &json!(["margin"])
+                ),
+                (
+                    "costs",
+                    &json!(["quantity", "unit_cost"]),
+                    &json!(["total_cost"])
+                ),
+                (
+                    "freight",
+                    &json!(["quantity", "shipping", "unit_cost"]),
+                    &json!(["total_cost"])
+                ),
+            ],
+            "{pipeline}"
+        );
+        assert_eq!(
+            pipeline["source"],
+            json!(["quantity", "revenue", "shipping", "unit_cost"]),
+            "{pipeline}"
+        );
+        assert_eq!(pipeline["source_complete"], true, "{pipeline}");
+        let order: Vec<(&str, &str, &str)> = list(&survey["findings"])
+            .iter()
+            .filter(|f| string(&f["kind"]).starts_with("step-"))
+            .map(|f| {
+                (
+                    string(&f["kind"]),
+                    string(&f["severity"]),
+                    string(&f["location"]),
+                )
+            })
+            .collect();
+        assert_eq!(
+            order,
+            [
+                ("step-reads-later-column", "blocking", "orders.py:4"),
+                ("step-joins-existing-column", "blocking", "orders.py:20"),
+            ],
+            "{survey}"
+        );
+    }
+}
+
 #[test]
 fn quest_deduplicates_paths_and_routes_published_tools() {
     let p = Project::new();

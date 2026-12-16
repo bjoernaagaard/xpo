@@ -98,7 +98,7 @@ questions:
     source: "Task brief, Adapter"
   - id: "discover-api"
     text: "What indexed call or rule supports this choice?"
-    look: "Use xpd find and xpd api to verify the call or rule, and use official documentation for unindexed symbols."
+    look: "Use xpd find and xpd find <symbol-or-rule> --exact to verify the call or rule, and use official documentation for unindexed symbols."
     source: "rules/xpd/playbooks/plotly-chart.md:61"
   - id: "development-evidence"
     text: "Can the recorded evidence be reproduced without consuming the final test set?"

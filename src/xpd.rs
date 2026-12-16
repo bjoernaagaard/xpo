@@ -170,3 +170,28 @@ pub(crate) fn check(
         }),
     }
 }
+
+/// Runs `xpd map <paths> --format json` and returns its `pipelines`, the step-to-column map of
+/// each step pipeline, verbatim.
+pub(crate) fn pipelines(launcher: &Launcher, paths: &[PathBuf]) -> Result<Vec<Value>> {
+    let shown = launcher.shown();
+    let output = launcher
+        .command("map")
+        .args(paths)
+        .args(["--format", "json"])
+        .output()
+        .map_err(|err| anyhow!("failed to invoke {shown} map: {err}; {}", launcher.hint()))?;
+    if !output.status.success() {
+        bail!(
+            "{shown} map {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    let map: Value = serde_json::from_slice(&output.stdout)
+        .with_context(|| format!("{shown} map printed no JSON"))?;
+    match map.get("pipelines").and_then(Value::as_array) {
+        Some(pipelines) if pipelines.iter().all(Value::is_object) => Ok(pipelines.clone()),
+        _ => bail!("{shown} map printed no pipelines array; xpo needs xpd 12.1.0 or later"),
+    }
+}

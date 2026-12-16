@@ -31,8 +31,8 @@ questions:
     text: "Does the chosen optimizer match the metric, feedback signal, and train/val/test split discipline?"
     look: "Use GEPA with ScoreWithFeedback, track_stats=True, and a generalizing instruction proposer; MIPROv2 with auto in ('light', 'medium', 'heavy', None); SIMBA or BootstrapFewShotWithRandomSearch when demos matter; keep test sets untouched during optimization."
   - id: discover-dspy-api
-    text: "Were DSPy 3.5 module, adapter, evaluator, and optimizer APIs verified via xpd find and xpd api?"
-    look: "Check xpd find '<task>' --package dspy and xpd api dspy.<Symbol> against the bundled DSPy 3.5.0 index (669 symbols) before writing custom wrappers."
+    text: "Were DSPy 3.5 module, adapter, evaluator, and optimizer APIs verified via xpd find and xpd find --exact?"
+    look: "Check xpd find '<task>' --package dspy and xpd find dspy.<Symbol> --exact against the bundled DSPy 3.5.0 index (669 symbols) before writing custom wrappers."
 rules:
   dspy/cache-disabled-in-module: cache-disabled-in-module
   dspy/configure-in-forward: configure-in-forward

@@ -18,9 +18,11 @@ use uuid::Uuid;
 use crate::catalog::{Catalog, WorkflowKind, ensure_parent_dir, require_non_empty_reason};
 use crate::domains::{
     Coverage, DomainFinding, parse_python_files, scan_parsed_files, xpd_data_prep_findings,
+    xpd_launcher,
 };
 use crate::packages::{WorkflowPackages, inventory, project_dir};
 use crate::rusqlite_provider::RusqliteProvider;
+use crate::xpd;
 
 /// Lifecycle status of a persisted workflow ledger run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -72,6 +74,25 @@ pub(crate) struct SurveyReport {
     /// Recommended packages of the workflow catalog, installed or missing in the project `.venv`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) packages: Option<WorkflowPackages>,
+    /// What the data-prep survey read from the code: the step pipelines from `xpd map`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) read: Option<SurveyRead>,
+}
+
+/// What a data-prep survey read from the code.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub(crate) struct SurveyRead {
+    pub(crate) graph: ReadGraph,
+}
+
+/// The dataflow graph of the surveyed files.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub(crate) struct ReadGraph {
+    /// `pipelines` of `xpd map --format json`, verbatim: each step pipeline with
+    /// `name`, `file`, `line`, `steps[{name, kind, line, reads, columns, computed}]`,
+    /// `links[{from, to, columns}]`, `source` (the columns read from the source frame, for
+    /// `columns=`), `source_complete` and `free`.
+    pub(crate) pipelines: Vec<serde_json::Value>,
 }
 
 /// Full state of one durable ledger run persisted in SQLite alongside Duroxide.
@@ -91,6 +112,9 @@ pub(crate) struct RunState {
     /// Packages inventory measured when the run started; only `start` returns it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) packages: Option<WorkflowPackages>,
+    /// Data-prep step pipelines read when the run started; only `start` returns it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) read: Option<SurveyRead>,
 }
 
 /// Compact summary of one persisted ledger run.
@@ -210,10 +234,24 @@ pub(crate) fn survey_workflow(
     let (files, mut coverage) = parse_python_files(paths);
     let mut findings = scan_parsed_files(workflow, &files);
     let project = project_dir(paths);
+    let mut read = None;
     if workflow == WorkflowKind::DataPrep && !files.is_empty() {
-        match xpd_data_prep_findings(paths, &project) {
-            Ok(found) => findings.extend(found),
-            Err(err) => coverage.skipped.push(format!("xpd check: {err:#}")),
+        match xpd_launcher() {
+            Err(err) => coverage.skipped.push(format!("xpd: {err:#}")),
+            Ok(launcher) => {
+                match xpd_data_prep_findings(&launcher, paths, &project) {
+                    Ok(found) => findings.extend(found),
+                    Err(err) => coverage.skipped.push(format!("xpd check: {err:#}")),
+                }
+                match xpd::pipelines(&launcher, paths) {
+                    Ok(pipelines) => {
+                        read = Some(SurveyRead {
+                            graph: ReadGraph { pipelines },
+                        });
+                    }
+                    Err(err) => coverage.skipped.push(format!("xpd map: {err:#}")),
+                }
+            }
         }
     }
     let mut open_questions = wf
@@ -239,6 +277,7 @@ pub(crate) fn survey_workflow(
         findings,
         open_questions,
         packages: inventory(&wf.packages, &project),
+        read,
     })
 }
 
@@ -327,6 +366,7 @@ pub(crate) async fn start_run(
 
     let mut state = load_run_with_conn(&conn, &run_id, db)?;
     state.packages = survey.packages;
+    state.read = survey.read;
     Ok(state)
 }
 
@@ -452,6 +492,7 @@ fn load_run_with_conn(conn: &Connection, run_id: &str, db: &Path) -> Result<RunS
         created_at_ms,
         updated_at_ms,
         packages: None,
+        read: None,
     })
 }
 

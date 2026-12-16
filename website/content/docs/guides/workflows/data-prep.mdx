@@ -38,7 +38,20 @@ When xpd cannot run, `coverage.skipped` names the reason, and `workflow start` r
 | `packages.policy` | what to do about a missing package |
 | `packages.error` | present only when `uv pip list` failed; every package is then listed as missing |
 
-The field `read.graph.pipelines[]`, the step-to-column map and its source columns, is reserved for a later release and is not returned yet.
+## Step graph
+
+`workflow survey` and `workflow start` return `read.graph.pipelines[]`: the `pipelines` of `uvx xpd@latest map --format json` on the same paths, passed through unchanged. This needs xpd 12.1.0 or later. When `xpd map` fails, `coverage.skipped` names the reason.
+
+| Field | Value |
+| --- | --- |
+| `name`, `file`, `line` | the function or statement that runs the steps |
+| `steps[]` | `name`, `kind` (`function` or `link`), `line`, `reads` (columns the step reads), `columns` (columns it writes), `computed` (the step builds column names at run time) |
+| `links[]` | `from`, `to`, `columns`: which step's columns a later step reads |
+| `source` | the columns the pipeline reads from its input frame, the list to pass as `columns=` when reading the source |
+| `source_complete` | whether `source` names every column the pipeline reads; `false` when a step computes column names |
+| `free` | steps that share no column with another step, so they can run anywhere |
+
+Steps in the wrong order also show up as blocking findings from xpd: `step-reads-later-column` (a step reads a column that a later step adds) and `step-joins-existing-column` (a step joins a column the frame already has).
 
 ## Full catalog and playbook
 

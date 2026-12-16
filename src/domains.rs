@@ -264,18 +264,23 @@ fn check_data_prep(parsed: &ParsedPythonFile, findings: &mut Vec<DomainFinding>)
     }
 }
 
+/// The `xpd` launcher the data-prep survey uses, refusing a bare or empty `XPD_BIN`.
+pub(crate) fn xpd_launcher() -> Result<Launcher> {
+    Launcher::from_env().map_err(|shown| {
+        anyhow!("XPD_BIN={shown:?} is not the path of one xpd executable; unset XPD_BIN to launch uvx {XPD_LATEST}")
+    })
+}
+
 /// Data-category `xpd check` issues on `paths` as data-prep findings: `kind` is the xpd rule ID,
 /// an xpd `error` blocks and any other severity warns. Rules come from
 /// `xpd catalog --category data`, so generic Python lint stays out of the data-prep ledger.
 pub(crate) fn xpd_data_prep_findings(
+    launcher: &Launcher,
     paths: &[PathBuf],
     project: &Path,
 ) -> Result<Vec<DomainFinding>> {
-    let launcher = Launcher::from_env().map_err(|shown| {
-        anyhow!("XPD_BIN={shown:?} is not the path of one xpd executable; unset XPD_BIN to launch uvx {XPD_LATEST}")
-    })?;
-    let rules = xpd::category_rules(&launcher, "data", project)?;
-    let (_, issues) = xpd::check(&launcher, paths).map_err(|err| anyhow!(err.message))?;
+    let rules = xpd::category_rules(launcher, "data", project)?;
+    let (_, issues) = xpd::check(launcher, paths).map_err(|err| anyhow!(err.message))?;
     let shown = launcher.shown();
     let text = |issue: &Value, key: &str| {
         issue

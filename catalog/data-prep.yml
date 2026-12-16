@@ -28,7 +28,7 @@ facts:
     how: "Target min, skew and zero share. log1p only when min>=0, Box-Cox path of PowerTransformer only when min>0, Yeo-Johnson when negative values exist, all wrapped in TransformedTargetRegressor per L28."
   - id: "L30"
     text: "Read the step pipeline and the columns each step needs before changing a step."
-    how: "Not measured yet: data-prep survey and start return no step graph. Read each step and the columns it reads in the code. The output field read.graph.pipelines[] is reserved for the step-to-column map and source columns from xpd map."
+    how: "data-prep survey and start embed the xpd map step pipelines of the measured files as read.graph.pipelines[]: each step with the columns it reads and writes, and source, the columns to pass as columns= when reading the source; xpd check adds step-reads-later-column and step-joins-existing-column for steps in the wrong order. No new graph code."
   - id: "L31"
     text: "Prove a preparation rewrite equal with xpd equiv before its gate."
     how: "The data-prep checklist question rewrite-equivalence (workflow_start, workflow_answer) gates it: a fix that only reorders preparation runs xpd equiv old.py new.py and keeps the JSON line in the answer reason; the ledger itself runs checks, not equiv."
