@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "xpo"
-version = "0.8.0"
+version = "0.8.1"
 description = "Durable Duroxide analysis and workflow orchestrator for data prep, time series, feature engineering, modeling, math opt, and DSPy"
 readme = "README.md"
 license = { text = "MIT" }
