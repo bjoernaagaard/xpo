@@ -1,6 +1,6 @@
 [package]
 name = "xpo"
-version = "0.7.1"
+version = "0.7.2"
 edition = "2024"
 rust-version = "1.100"
 description = "Durable Duroxide analysis and workflow orchestrator for data preparation, time series, feature engineering, modeling, math optimization, and DSPy"
