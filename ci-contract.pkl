@@ -10,6 +10,23 @@ local workflows = read*(".github/workflows/*.y*ml")
 local contract = hk.steps["ci_contract"]
 
 facts {
+  ["CI and release profiles"] {
+    hk.jobs == 4
+    hk.steps["docs_build"].profiles == List("ci")
+    hk.steps["cargo_deny"] == (Builtins.cargo_deny) {
+      profile_condition = "profile('ci') or profile('release')"
+    }
+    hk.hooks["pre-push"].steps["cargo_deny"] == hk.steps["cargo_deny"]
+    hk.hooks["pre-commit"].steps["cargo_deny"].step_condition == "false"
+    hk.hooks["pre-commit"].steps["cargo_fmt"] == Builtins.cargo_fmt
+    for (name, step in hk.steps) {
+      when (name == "cargo_deny" || step.profiles == List("release")) {
+        hk.hooks["check"].steps[name] == step
+      } else {
+        hk.hooks["check"].steps[name].profiles == (step.profiles ?? List()) + List("!release")
+      }
+    }
+  }
   ["gate runs on push"] {
     hk.steps["jactionlint"] == Builtins.jactionlint
     hk.hooks["pre-commit"].steps["ci_contract"] == contract

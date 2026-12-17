@@ -1,6 +1,7 @@
 amends "hk:/Config.pkl"
 import "hk:/Builtins.pkl"
 
+jobs = 4
 profiles = List("ci")
 
 local py_sources = List("py/*.py")
@@ -57,11 +58,7 @@ steps {
     fix = null
   }
   ["cargo_deny"] = (Builtins.cargo_deny) {
-    profiles = List("release")
-    check = new CommandSpec {
-      command = "cargo deny check"
-      effect = "read"
-    }
+    profile_condition = "profile('ci') or profile('release')"
   }
   ["cargo_doc"] {
     profiles = List("ci")
@@ -101,7 +98,7 @@ steps {
       effect = "write"
     }
   }
-  ["website_build"] {
+  ["docs_build"] {
     profiles = List("ci")
     glob = List("website/**", "catalog/**", "src/**", "Cargo.toml", "Cargo.lock", "README.md")
     exclude = List("website/node_modules/**", "website/out/**", "website/.next/**", "website/.source/**")
@@ -172,10 +169,19 @@ steps {
 }
 
 hooks {
+  ["check"] {
+    steps = (module.steps) {
+      for (name, step in module.steps) {
+        when (step is Step && name != "cargo_deny" && step.profiles != List("release")) {
+          [name] = (step) { profiles = (step.profiles ?? List()) + List("!release") }
+        }
+      }
+    }
+  }
   ["pre-commit"] {
     steps = (module.steps) {
       for (name, step in module.steps) {
-        when (step is Step && step.profiles != null) {
+        when (step is Step && (step.profiles != null || step.profile_condition != null)) {
           [name] = (step) { step_condition = "false" }
         }
       }
@@ -183,13 +189,6 @@ hooks {
   }
   ["pre-push"] {
     steps = (module.steps) {
-      ["cargo_deny"] = (Builtins.cargo_deny) {
-        glob = List("Cargo.toml", "Cargo.lock", "deny.toml")
-        check = new CommandSpec {
-          command = "cargo deny check"
-          effect = "read"
-        }
-      }
       ["xpd_audit"] {
         glob = py_sources
         clean_git_env = true
