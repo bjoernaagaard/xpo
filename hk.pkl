@@ -7,34 +7,6 @@ local py_sources = List("py/*.py")
 local rust_inputs = List("**/*.rs", "Cargo.toml", "Cargo.lock", "clippy.toml", "rust-toolchain.toml", "catalog/**")
 
 steps {
-  // Only the manual hosted release can consume both builder jobs' artifacts.
-  ["publish"] {
-    profiles = List("publish")
-    check = new CommandSpec {
-      command = #"""
-        set -eu
-        test "$BUILDKITE_SOURCE" = ui && test "$BUILDKITE_BRANCH" = main && test "$XPO_RELEASE" = 1 || exit 1
-        test "$(git rev-parse HEAD)" = "$BUILDKITE_COMMIT"
-        V=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
-        if git show-ref --verify --quiet "refs/tags/v$V"; then exit 1; fi
-        buildkite-agent artifact download 'dist/*' .
-        set -- dist/xpo-"$V"-*.whl
-        test "$#" = 5
-        test -f "dist/xpo-$V.tar.gz"
-        npm ci --prefix website
-        node website/scripts/check-version.mjs --live
-        uv publish "$@" "dist/xpo-$V.tar.gz"
-        test "$(uvx --python '>=3.13' xpo@latest --version)" = "xpo $V"
-        npm run build --prefix website
-        (cd website && cf deploy ./out --force --tag "v$V" --message "xpo $V $BUILDKITE_COMMIT")
-        node website/scripts/check-version.mjs --live --release
-        prev=$(git describe --tags --abbrev=0 HEAD^)
-        git log --no-merges --format='- %s (%h)' "$prev..HEAD" |
-          cafe release create "v$V" --target "$BUILDKITE_COMMIT" --title "v$V" --notes-file -
-        """#
-      effect = "write"
-    }
-  }
   ["cargo_fmt"] = Builtins.cargo_fmt
   ["tombi"] = Builtins.tombi
   ["ruff_check"] = (Builtins.ruff) {

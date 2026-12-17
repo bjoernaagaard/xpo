@@ -4,7 +4,7 @@ import "pkl:yaml"
 import "hk:/Builtins.pkl"
 import "hk.pkl"
 
-// No self-hosted runners. The pre-push hook runs the full gate; a forge workflow may return only on hosted runners.
+// Keep the local push gate and require hosted runners on the GitHub mirror.
 local parser = new yaml.Parser { useMapping = true }
 local workflows = read*(".github/workflows/*.y*ml")
 local contract = hk.steps["ci_contract"]
@@ -23,9 +23,10 @@ facts {
   for (path, file in workflows) {
     for (name, job in parser.parse(file.text)["jobs"]) {
       ["\(path) / \(name)"] {
-        let (target = job.getOrNull("runs-on"))
-          let (labels = if (target is Mapping) target.getOrNull("labels") else target)
-            !(if (labels is Listing) labels.toList() else List(labels)).contains("self-hosted")
+        let (runner = job.getOrNull("runs-on"))
+          let (target = if (runner == "${{ matrix.os }}") job["strategy"]["matrix"]["os"] else runner)
+            let (labels = if (target is Mapping) target.getOrNull("labels") else target)
+              !(if (labels is Listing) labels.toList() else List(labels)).contains("self-hosted")
       }
     }
   }

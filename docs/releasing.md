@@ -1,6 +1,6 @@
 # Releasing xpo
 
-xpo has no forge CI. A release runs from local checkouts: `vps` builds the Linux wheels and the sdist, and `mini` builds the macOS arm64 wheel. Production docs follow PyPI publication, and the tag comes last.
+For local releases, `vps` builds the Linux wheels and the sdist, and `mini` builds the macOS arm64 wheel. Production docs follow PyPI publication, and the tag comes last.
 
 Set `V` to the new version (for example `V=0.8.2`) in every shell you use below.
 
@@ -65,10 +65,8 @@ git log --no-merges --format='- %s (%h)' "$prev..HEAD" |
 
 PyPI hosts the wheels and the sdist. The GitCafe release has the notes and the tag only.
 
-## Hosted release
+## Hosted release builds
 
-Configure the pipeline with `ssh@git.cafe:dynd/xpo.git`, a read-only `GITCAFE_DEPLOY_KEY` for the initial pipeline upload and job checkouts, and GitCafe webhooks for PRs and main. Use hosted queues named `linux-amd64` and `macos-arm64` with the fleet tools on PATH. The Linux publisher also needs full Git history and tags, the Buildkite agent, cf and cafe. Restrict publish secrets to trusted main releases.
+GitCafe mirrors main to [GitHub](https://github.com/bjoernaagaard/xpo). Wait for CI to pass there, then dispatch the Release workflow on main. Confirm the run SHA matches the verified commit before using its artifacts.
 
-After CI passes, create a manual Buildkite build on main with the full verified commit SHA and `XPO_RELEASE=1`. This authorizes publication. Both builders run the release profile in parallel with separate sccache volumes. Only after both smoke tests pass does `hk check --all --profile publish --step publish` download the artifacts, publish to PyPI, verify the indexed version, promote and check docs, then create the GitCafe release. The publisher uses `UV_PUBLISH_TOKEN`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `CAFE_TOKEN` from Buildkite Secrets.
-
-If publication succeeds and a later check fails, resume at step 4 or 5 from that SHA. Never retry the publish job after upload.
+The Ubuntu and macOS arm64 jobs build and smoke-test in parallel. Download both artifacts into the same empty `dist/` directory and verify five wheels and one source archive for the expected version. Continue from step 3 at that SHA. The workflow has read-only repository access and never publishes.
