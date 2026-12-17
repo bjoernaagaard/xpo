@@ -23,7 +23,7 @@ steps {
   }
   ["jactionlint"] = Builtins.jactionlint
   ["bespoke-script-header"] {
-    glob = List("website/scripts/**")
+    glob = List("scripts/**", "website/scripts/**")
     check = new CommandSpec {
       command = #"rg --no-config -U --files-without-match '^(#|//) Gap: .+\n(#|//) Upstream: https?://\S+' {{files}} && exit 1 || [ $? -eq 1 ]"#
       effect = "read"
@@ -78,7 +78,7 @@ steps {
     depends = "cargo_nextest"
     clean_git_env = true
     check = new CommandSpec {
-      command = #"XPO_BIN="${CARGO_TARGET_DIR:-target}/debug/xpo" mise run contract"#
+      command = #"XPO_BIN="${CARGO_TARGET_DIR:-target}/debug/xpo" scripts/contract"#
       effect = "write"
     }
   }

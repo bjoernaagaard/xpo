@@ -3,7 +3,7 @@
   "scripts": [
     {
       "name": "Contract check",
-      "command": "mise run contract",
+      "command": "scripts/contract",
       "icon": "lint"
     },
     {

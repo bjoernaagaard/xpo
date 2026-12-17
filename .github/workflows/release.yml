@@ -106,19 +106,37 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - &setup-package
-        name: Install pinned packaging tools
-        run: |
-          mise trust --quiet
-          mise install --yes uv
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+        name: Put fleet packaging tools on PATH
+        run: printf '%s\n' "$HOME/.cargo/bin" "$HOME/.local/bin" "${AQUA_ROOT_DIR:-$HOME/.local/share/aquaproj-aqua}/bin" "$HOME/.local/share/pnpm/bin" >> "$GITHUB_PATH"
       - name: Build Linux wheel
         env:
           RUST_TARGET: ${{ matrix.rust_target }}
           MANYLINUX: ${{ matrix.manylinux }}
-        run: mise run wheel-linux
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/target"
+          export CARGO_ZIGBUILD_CACHE_DIR="$RUNNER_TEMP/zigbuild"
+          export CARGO_ZIGBUILD_PYTHON_PATH="$RUNNER_TEMP/maturin/bin/python"
+          rustup target add "$RUST_TARGET"
+          uv venv "$RUNNER_TEMP/maturin" --python /usr/bin/python3
+          uv pip install --python "$CARGO_ZIGBUILD_PYTHON_PATH" \
+            maturin==1.16.0 ziglang==0.17.1 patchelf==0.19.3.0
+          export PATH="$RUNNER_TEMP/maturin/bin:$PATH"
+          maturin build --target "$RUST_TARGET" --manylinux "$MANYLINUX" --release --out dist --zig
       - name: Smoke-test wheel
         if: matrix.smoke
-        run: mise run smoke-wheel
+        run: &smoke-wheel |
+          set -euo pipefail
+          uv venv "$RUNNER_TEMP/smoke"
+          uv pip install --python "$RUNNER_TEMP/smoke/bin/python" --no-deps dist/*.whl
+          bin="$RUNNER_TEMP/smoke/bin/xpo"
+          "$bin" commands --format json >/dev/null
+          "$bin" catalog --format json >/dev/null
+          meta='{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"release-smoke","version":"1.0"},"io.modelcontextprotocol/clientCapabilities":{}}'
+          mcp_out=$(printf '{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":%s}}\n{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":%s}}\n' "$meta" "$meta" | "$bin" mcp)
+          grep -q '2026-07-28' <<< "$mcp_out"
+          grep -q 'workflow_survey' <<< "$mcp_out"
+          grep -q 'workflow_start' <<< "$mcp_out"
       - &stage-package
         name: Stage package on GitCafe draft release
         if: needs.plan.outputs.publish == 'true'
@@ -140,9 +158,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - *setup-package
       - name: Build macOS wheel
-        run: mise run wheel-macos
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: CARGO_TARGET_DIR="${RUNNER_TEMP:?}/target" uvx --from maturin==1.16.0 maturin build --release --out dist
       - name: Smoke-test wheel
-        run: mise run smoke-wheel
+        run: *smoke-wheel
       - *stage-package
 
   sdist:
@@ -153,7 +173,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - *setup-package
       - name: Build sdist
-        run: mise run sdist
+        run: CARGO_TARGET_DIR="${RUNNER_TEMP:?}/target" uvx --from maturin==1.16.0 maturin sdist --out dist
       - *stage-package
 
   publish:
@@ -208,16 +228,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Configure a cache-free docs build
         run: |
-          mise trust --quiet
-          mise install --yes
-          mise bin-paths >> "$GITHUB_PATH"
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          mise env --dotenv >> "$GITHUB_ENV"
+          printf '%s\n' "$HOME/.cargo/bin" "$HOME/.local/bin" "${AQUA_ROOT_DIR:-$HOME/.local/share/aquaproj-aqua}/bin" "$HOME/.local/share/pnpm/bin" >> "$GITHUB_PATH"
           echo "CARGO_TARGET_DIR=$RUNNER_TEMP/target" >> "$GITHUB_ENV"
       - name: Build docs at the release revision
-        run: mise run docs
-        env:
-          MISE_TASK_RUN_AUTO_INSTALL: "false"
+        run: |
+          npm ci --prefix website
+          npm run build --prefix website
       - name: Publish documentation for this release
         uses: ./.github/actions/promote-docs
         env:

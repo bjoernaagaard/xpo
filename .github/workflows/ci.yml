@@ -24,16 +24,12 @@ jobs:
       - name: Configure environment
         run: |
           git clean -fd
-          mise trust --quiet
-          mise install --yes
-          mise bin-paths >> "$GITHUB_PATH"
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          mise env --dotenv >> "$GITHUB_ENV"
+          printf '%s\n' "$HOME/.cargo/bin" "$HOME/.local/bin" "${AQUA_ROOT_DIR:-$HOME/.local/share/aquaproj-aqua}/bin" "$HOME/.local/share/pnpm/bin" >> "$GITHUB_PATH"
       - name: Resolve the published xpd scanner that audits launch
         run: uvx xpd@latest --version
       - name: Run hk CI suite
-        run: mise exec -- hk check --all --profile ci --no-fail-fast --github-annotations
+        run: hk check --all --profile ci --no-fail-fast --github-annotations
       - name: Smoke-test release binary
-        run: mise exec -- cargo nextest run --release --test smoke
+        run: cargo nextest run --release --test smoke
       - name: Ensure clean worktree
         run: git diff --exit-code HEAD

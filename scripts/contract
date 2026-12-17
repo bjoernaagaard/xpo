@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
-#MISE description="Check the xpd and xpv commands, MCP arguments and sidecar that xpo emits against uvx xpd@latest and xpv@latest"
+# Gap: checks the xpd and xpv commands, MCP arguments and sidecar that xpo emits against uvx xpd@latest and xpv@latest; no off-the-shelf tool validates cross-server MCP hand-offs.
+# Upstream: https://github.com/modelcontextprotocol/inspector
 set -euo pipefail
 BIN="${XPO_BIN:-${CARGO_TARGET_DIR:-target}/debug/xpo}"
 if [[ ! -x "$BIN" && -z "${XPO_BIN:-}" && -z "${CI:-}" ]]; then
   cargo build --quiet --bin xpo
 fi
 BIN=$(realpath "$BIN")
-JSONSCHEMA=$(mise which jsonschema)
+# The inspector starts servers with a minimal environment, so launch the real uvx rather than an aqua shim.
+UVX=$(aqua which uvx 2>/dev/null || command -v uvx)
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
 cd "$t"
 export MCP_CATALOG_PATH="$t/inspector-catalog.json" MCP_CLIENT_CONFIG_PATH="$t/inspector-client.json"
 printf "import pandas as pd\ndf = pd.DataFrame({'a': [1]})\ndf.dropna(inplace=True)\n" > chart.py
 printf '<!doctype html><title>x</title>\n' > dashboard.html
-inspect() { local server=$1; shift; mcp-inspector --cli -q --format json --cwd "$t" uvx "$server@latest" mcp "$@"; }
+inspect() { local server=$1; shift; npx --yes -p @modelcontextprotocol/inspector@2.19.0 mcp-inspector --cli -q --format json --cwd "$t" "$UVX" "$server@latest" mcp "$@"; }
 
 # Published contracts: MCP inputSchemas and the CLI commands manifests.
 for server in xpd xpv; do inspect "$server" --method tools/list > "tools.$server.json"; done
@@ -38,7 +40,7 @@ while IFS= read -r handoff <&3; do
     (.result.tools[] | select(.name == $tool) | .inputSchema + {additionalProperties: false})
     // error("xpo-contract: \($origin) names \($server) MCP tool \($tool), which uvx \($server)@latest does not list")' "tools.$server.json" > schema.json
   jq .arguments <<<"$handoff" > arguments.json
-  "$JSONSCHEMA" validate schema.json arguments.json >/dev/null 2>&1 || { echo "xpo-contract: $origin $server.$tool arguments break its published inputSchema" >&2; "$JSONSCHEMA" validate schema.json arguments.json >&2 || true; exit 1; }
+  uvx check-jsonschema@0.40.0 --schemafile schema.json arguments.json >/dev/null 2>&1 || { echo "xpo-contract: $origin $server.$tool arguments break its published inputSchema" >&2; uvx check-jsonschema@0.40.0 --schemafile schema.json arguments.json >&2 || true; exit 1; }
   if [ "$(jq .live <<<"$handoff")" = true ]; then
     inspect "$server" --method tools/call --tool-name "$tool" --tool-args-json "$(cat arguments.json)" > result.json \
       || { echo "xpo-contract: $origin $server.$tool call was refused" >&2; exit 1; }
