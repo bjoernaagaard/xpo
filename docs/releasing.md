@@ -13,11 +13,11 @@ Set `V` to the new version (for example `V=0.8.2`) in every shell you use below.
 
 ## 2. Build and smoke-test
 
-Run on each host from an up-to-date main checkout:
+Use the same green main commit on both hosts. Check the SHA against the verified push before running hk. The release profile skips nextest and keeps sccache enabled. Linux builds clear Cargo linker flags inside the Zig build so native builds retain mold.
 
 ```sh
 git -C ~/src/xpo switch main && git -C ~/src/xpo pull --ff-only
-cd ~/src/xpo && hk check --all --profile ci --profile release
+cd ~/src/xpo && hk check --all --profile release
 ```
 
 - On `vps`, `release_dist` writes the x86_64 and aarch64 wheels for manylinux 2014 and musllinux 1.2, plus `xpo-$V.tar.gz`, to `dist/`.
@@ -64,3 +64,11 @@ git log --no-merges --format='- %s (%h)' "$prev..HEAD" |
 ```
 
 PyPI hosts the wheels and the sdist. The GitCafe release has the notes and the tag only.
+
+## Hosted release
+
+Configure the pipeline with `ssh@git.cafe:dynd/xpo.git`, a read-only `GITCAFE_DEPLOY_KEY` for the initial pipeline upload and job checkouts, and GitCafe webhooks for PRs and main. Use hosted queues named `linux-amd64` and `macos-arm64` with the fleet tools on PATH. The Linux publisher also needs full Git history and tags, the Buildkite agent, cf and cafe. Restrict publish secrets to trusted main releases.
+
+After CI passes, create a manual Buildkite build on main with the full verified commit SHA and `XPO_RELEASE=1`. This authorizes publication. Both builders run the release profile in parallel with separate sccache volumes. Only after both smoke tests pass does `hk check --all --profile publish --step publish` download the artifacts, publish to PyPI, verify the indexed version, promote and check docs, then create the GitCafe release. The publisher uses `UV_PUBLISH_TOKEN`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `CAFE_TOKEN` from Buildkite Secrets.
+
+If publication succeeds and a later check fails, resume at step 4 or 5 from that SHA. Never retry the publish job after upload.

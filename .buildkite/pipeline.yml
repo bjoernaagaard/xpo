@@ -1,0 +1,37 @@
+env:
+  RUSTC_WRAPPER: sccache
+  SCCACHE_DIR: /tmp/xpo-sccache
+
+steps:
+  - label: CI
+    if: build.branch != "main" || build.source != "ui" || build.env("XPO_RELEASE") != "1"
+    agents: &linux { queue: linux-amd64 }
+    checkout: &gitcafe { ssh_secret: GITCAFE_DEPLOY_KEY }
+    cache: { name: ci-linux, paths: [/tmp/xpo-sccache] }
+    command: hk check --all --profile ci
+
+  - label: Linux wheels and sdist
+    key: linux
+    if: &release build.source == "ui" && build.branch == "main" && build.env("XPO_RELEASE") == "1"
+    agents: *linux
+    checkout: *gitcafe
+    cache: { name: release-linux, paths: [/tmp/xpo-sccache] }
+    command: hk check --all --profile release
+    artifact_paths: "dist/*"
+
+  - label: macOS arm64 wheel
+    key: macos
+    if: *release
+    agents: { queue: macos-arm64 }
+    checkout: *gitcafe
+    cache: { name: release-macos, paths: [/tmp/xpo-sccache] }
+    command: hk check --all --profile release
+    artifact_paths: "dist/*"
+
+  - label: Publish wheels, promote docs and tag
+    if: *release
+    depends_on: [linux, macos]
+    agents: *linux
+    checkout: *gitcafe
+    secrets: [UV_PUBLISH_TOKEN, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, CAFE_TOKEN]
+    command: hk check --all --profile publish --step publish

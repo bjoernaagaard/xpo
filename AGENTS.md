@@ -2,7 +2,7 @@
 
 Use `uvx xpd@latest`, `uvx xpo@latest` and `uvx xpv@latest` for published tools, including companion calls and MCP. To verify unreleased changes, use the checkout binary or staged wheel explicitly. Build the docs against the checkout with `npm ci --prefix website && npm run build --prefix website`.
 
-There is no forge CI. Add no workflow job on `self-hosted` runners; the `no_self_hosted_runners` hk step fails on one. `git push` runs the full gate through the hk `pre-push` hook, and `hk check --all --profile ci` runs the same gate over the whole tree. Release with [docs/releasing.md](docs/releasing.md): Linux wheels on `vps`, the macOS wheel on `mini`, PyPI, then production docs, then the tag. If docs promotion fails, rerun that step at the published revision. Never republish a version.
+There is no forge CI. Add no workflow job on `self-hosted` runners; the `ci_contract` hk step fails on one. `git push` runs the full gate through the hk `pre-push` hook, and `hk check --all --profile ci` runs the same gate over the whole tree. Release with [docs/releasing.md](docs/releasing.md): Linux wheels on `vps`, the macOS wheel on `mini`, PyPI, then production docs, then the tag. If docs promotion fails, rerun that step at the published revision. Never republish a version.
 
 ## Invariants
 

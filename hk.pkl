@@ -1,16 +1,40 @@
 amends "hk:/Config.pkl"
 import "hk:/Builtins.pkl"
 
-// No forge CI and no self-hosted runners: the pre-push hook is the gate, so it runs the ci profile's steps
-// (`hk check --all --profile ci` over the whole tree). Commits stay on the fast default steps.
-local gate = module.steps.toMap()
-  .mapValues((_, s) -> if (s is Step && s.profiles == List("ci")) (s) { profiles = null } else s)
-  .toMapping()
+profiles = List("ci")
 
 local py_sources = List("py/*.py")
 local rust_inputs = List("**/*.rs", "Cargo.toml", "Cargo.lock", "clippy.toml", "rust-toolchain.toml", "catalog/**")
 
 steps {
+  // Only the manual hosted release can consume both builder jobs' artifacts.
+  ["publish"] {
+    profiles = List("publish")
+    check = new CommandSpec {
+      command = #"""
+        set -eu
+        test "$BUILDKITE_SOURCE" = ui && test "$BUILDKITE_BRANCH" = main && test "$XPO_RELEASE" = 1 || exit 1
+        test "$(git rev-parse HEAD)" = "$BUILDKITE_COMMIT"
+        V=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+        if git show-ref --verify --quiet "refs/tags/v$V"; then exit 1; fi
+        buildkite-agent artifact download 'dist/*' .
+        set -- dist/xpo-"$V"-*.whl
+        test "$#" = 5
+        test -f "dist/xpo-$V.tar.gz"
+        npm ci --prefix website
+        node website/scripts/check-version.mjs --live
+        uv publish "$@" "dist/xpo-$V.tar.gz"
+        test "$(uvx --python '>=3.13' xpo@latest --version)" = "xpo $V"
+        npm run build --prefix website
+        (cd website && cf deploy ./out --force --tag "v$V" --message "xpo $V $BUILDKITE_COMMIT")
+        node website/scripts/check-version.mjs --live --release
+        prev=$(git describe --tags --abbrev=0 HEAD^)
+        git log --no-merges --format='- %s (%h)' "$prev..HEAD" |
+          cafe release create "v$V" --target "$BUILDKITE_COMMIT" --title "v$V" --notes-file -
+        """#
+      effect = "write"
+    }
+  }
   ["cargo_fmt"] = Builtins.cargo_fmt
   ["tombi"] = Builtins.tombi
   ["ruff_check"] = (Builtins.ruff) {
@@ -35,11 +59,11 @@ steps {
       effect = "read"
     }
   }
-  // GitCafe has no hosted runners for dynd, and we run no self-hosted ones. A workflow job pinned to one queues forever.
-  ["no_self_hosted_runners"] {
-    glob = List(".github/workflows/*.yml", ".github/workflows/*.yaml")
+  ["ci_contract"] {
     check = new CommandSpec {
-      command = "rg --no-config -n 'self-hosted' {{files}} && exit 1 || [ $? -eq 1 ]"
+      command = new Command {
+        argv = List("pkl", "test", "--external-module-reader", "hk=hk read", "ci-contract.pkl")
+      }
       effect = "read"
     }
   }
@@ -127,12 +151,14 @@ steps {
   // docs/releasing.md: `hk check --all --profile release` builds dist/ on vps (Linux wheels, sdist) and mini (macOS wheel).
   ["release_dist"] {
     profiles = List("release")
-    depends = "cargo_nextest"
+    depends = "cargo_deny"
     check = new CommandSpec {
       command = new Script {
         linux = """
           set -eu
           rm -rf dist
+          # Cargo merges target flags from config. Empty RUSTFLAGS takes precedence for Zig.
+          export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="" CARGO_BUILD_RUSTFLAGS="" RUSTFLAGS=""
           for t in x86_64-unknown-linux-gnu:2014 aarch64-unknown-linux-gnu:2014 x86_64-unknown-linux-musl:musllinux_1_2 aarch64-unknown-linux-musl:musllinux_1_2; do
             rustup target add "${t%%:*}"
             uv run --no-project --isolated --with maturin==1.16.0 --with ziglang==0.17.1 --with patchelf==0.19.3.0 -- \
@@ -174,8 +200,17 @@ steps {
 }
 
 hooks {
+  ["pre-commit"] {
+    steps = (module.steps) {
+      for (name, step in module.steps) {
+        when (step is Step && step.profiles != null) {
+          [name] = (step) { step_condition = "false" }
+        }
+      }
+    }
+  }
   ["pre-push"] {
-    steps = (gate) {
+    steps = (module.steps) {
       ["cargo_deny"] = (Builtins.cargo_deny) {
         glob = List("Cargo.toml", "Cargo.lock", "deny.toml")
         check = new CommandSpec {
