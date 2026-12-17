@@ -1,6 +1,12 @@
 amends "hk:/Config.pkl"
 import "hk:/Builtins.pkl"
 
+// No forge CI and no self-hosted runners: the pre-push hook is the gate, so it runs the ci profile's steps
+// (`hk check --all --profile ci` over the whole tree). Commits stay on the fast default steps.
+local gate = module.steps.toMap()
+  .mapValues((_, s) -> if (s is Step && s.profiles == List("ci")) (s) { profiles = null } else s)
+  .toMapping()
+
 local py_sources = List("py/*.py")
 local rust_inputs = List("**/*.rs", "Cargo.toml", "Cargo.lock", "clippy.toml", "rust-toolchain.toml", "catalog/**")
 
@@ -26,6 +32,23 @@ steps {
     glob = List("scripts/**", "website/scripts/**")
     check = new CommandSpec {
       command = #"rg --no-config -U --files-without-match '^(#|//) Gap: .+\n(#|//) Upstream: https?://\S+' {{files}} && exit 1 || [ $? -eq 1 ]"#
+      effect = "read"
+    }
+  }
+  // GitCafe has no hosted runners for dynd, and we run no self-hosted ones. A workflow job pinned to one queues forever.
+  ["no_self_hosted_runners"] {
+    glob = List(".github/workflows/*.yml", ".github/workflows/*.yaml")
+    check = new CommandSpec {
+      command = "rg --no-config -n 'self-hosted' {{files}} && exit 1 || [ $? -eq 1 ]"
+      effect = "read"
+    }
+  }
+  ["version_parity"] {
+    glob = List("Cargo.toml", "pyproject.toml")
+    check = new CommandSpec {
+      command = new Command {
+        argv = List("python3", "-c", #"import tomllib as t; c = t.load(open("Cargo.toml", "rb"))["package"]["version"]; p = t.load(open("pyproject.toml", "rb"))["project"]["version"]; assert c == p, f"Cargo.toml {c} != pyproject.toml {p}""#)
+      }
       effect = "read"
     }
   }
@@ -72,6 +95,25 @@ steps {
       effect = "write"
     }
   }
+  ["cargo_smoke_release"] {
+    profiles = List("ci")
+    depends = "cargo_nextest"
+    glob = rust_inputs
+    clean_git_env = true
+    check = new CommandSpec {
+      command = "cargo nextest run --release --test smoke"
+      effect = "write"
+    }
+  }
+  ["website_build"] {
+    profiles = List("ci")
+    glob = List("website/**", "catalog/**", "src/**", "Cargo.toml", "Cargo.lock", "README.md")
+    exclude = List("website/node_modules/**", "website/out/**", "website/.next/**", "website/.source/**")
+    check = new CommandSpec {
+      command = "npm ci --prefix website && npm run build --prefix website"
+      effect = "write"
+    }
+  }
   ["companion_contract"] {
     profiles = List("ci")
     // The smoke integration target builds the checkout binary for CARGO_BIN_EXE_xpo.
@@ -82,28 +124,64 @@ steps {
       effect = "write"
     }
   }
+  // docs/releasing.md: `hk check --all --profile release` builds dist/ on vps (Linux wheels, sdist) and mini (macOS wheel).
+  ["release_dist"] {
+    profiles = List("release")
+    depends = "cargo_nextest"
+    check = new CommandSpec {
+      command = new Script {
+        linux = """
+          set -eu
+          rm -rf dist
+          for t in x86_64-unknown-linux-gnu:2014 aarch64-unknown-linux-gnu:2014 x86_64-unknown-linux-musl:musllinux_1_2 aarch64-unknown-linux-musl:musllinux_1_2; do
+            rustup target add "${t%%:*}"
+            uv run --no-project --isolated --with maturin==1.16.0 --with ziglang==0.17.1 --with patchelf==0.19.3.0 -- \
+              sh -c 'CARGO_ZIGBUILD_PYTHON_PATH="$(command -v python)" maturin build --release --zig --target "$1" --manylinux "$2" --out dist' sh "${t%%:*}" "${t#*:}"
+          done
+          uvx --from maturin==1.16.0 maturin sdist --out dist
+          """
+        macos = """
+          set -eu
+          rm -rf dist
+          MACOSX_DEPLOYMENT_TARGET=11.0 uvx --from maturin==1.16.0 maturin build --release --out dist
+          """
+      }
+      effect = "write"
+    }
+  }
+  ["release_smoke"] {
+    profiles = List("release")
+    depends = "release_dist"
+    check = new CommandSpec {
+      command = #"""
+        set -eu
+        venv="$(mktemp -d)"
+        trap 'rm -rf "$venv"' EXIT
+        uv venv -q "$venv"
+        uv pip install -q --python "$venv/bin/python" --no-index --find-links dist --no-deps xpo
+        bin="$venv/bin/xpo"
+        "$bin" commands --format json >/dev/null
+        "$bin" catalog --format json >/dev/null
+        meta='{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"release-smoke","version":"1.0"},"io.modelcontextprotocol/clientCapabilities":{}}'
+        out=$(printf '{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":%s}}\n{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":%s}}\n' "$meta" "$meta" | "$bin" mcp)
+        for want in 2026-07-28 workflow_survey workflow_start; do
+          printf '%s' "$out" | grep -q "$want" || { echo "release smoke: MCP output lacks $want" >&2; exit 1; }
+        done
+        """#
+      effect = "read"
+    }
+  }
 }
 
 hooks {
   ["pre-push"] {
-    steps {
+    steps = (gate) {
       ["cargo_deny"] = (Builtins.cargo_deny) {
         glob = List("Cargo.toml", "Cargo.lock", "deny.toml")
         check = new CommandSpec {
           command = "cargo deny check"
           effect = "read"
         }
-      }
-      ["cargo_doc"] = (module.steps["cargo_doc"]) {
-        profiles = null
-        depends = List()
-      }
-      ["cargo_doctest"] = (module.steps["cargo_doctest"]) {
-        profiles = null
-      }
-      ["cargo_nextest"] = (module.steps["cargo_nextest"]) {
-        profiles = null
-        glob = rust_inputs
       }
       ["xpd_audit"] {
         glob = py_sources
