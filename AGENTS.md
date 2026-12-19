@@ -6,7 +6,7 @@ Run `cargo xtask hooks install` once per checkout to activate the native `.githo
 
 ## Invariants
 
-Prior Art includes `duroxide`, bundled `rusqlite`, `maturin`, Cargo workspace `xtask`, `rustfmt`, `clippy`, `cargo-nextest`, `cargo-deny`, `tombi`, and native Git hooks. Compose `xpd` and `xpv` over their published CLIs. Mark any bespoke script per ADR 0008 in `dynd/fleet`.
+Prior Art includes `duroxide`, bundled `rusqlite`, `maturin`, Cargo workspace `xtask`, `rustfmt`, `clippy`, `cargo-nextest`, `cargo-deny`, `tombi`, and native Git hooks. Compose `xpd` and `xpv` over their published CLIs. Mark any bespoke script with a `Gap:` header line, then `Upstream: <url>`.
 
 1. **Bundled SQLite only, zero `llama-cpp-2`, zero unvendored C header dependencies.** `rusqlite` must keep `features = ["bundled"]` so Linux and musllinux wheels cross-compile cleanly with `maturin build --release --zig`.
 2. **Keep `duroxide 0.2.1` SQLite schema parity intact.** `src/rusqlite_provider.rs` and its 13 SQL migrations must pass `tests/duroxide_provider_conformance.rs`.
