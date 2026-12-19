@@ -15,6 +15,6 @@ Durable Duroxide analysis and workflow orchestrator for Python data science, for
 
 ## Development and documentation
 
-Run published tools with `uvx xpd@latest`, `uvx xpo@latest` and `uvx xpv@latest`. Use a checkout binary only to test unreleased changes. To test a local scanner, set `XPD_BIN` to its absolute path.
+Run published tools with `uvx xpd@latest`, `uvx xpo@latest`, and `uvx xpv@latest`. Use a checkout binary only to test unreleased changes. To test a local scanner, set `XPD_BIN` to its absolute path.
 
-`npm ci --prefix website && npm run build --prefix website` builds the CLI from this checkout and verifies the exported site against Cargo. Run `node website/scripts/check-version.mjs --live` after installing the website dependencies to compare the public pages with the latest release. The GitHub mirror runs hosted CI on main. Locally, `git push` runs the full gate (`hk check --all --profile ci`, including the docs build) through the hk `pre-push` hook. Production documentation follows package publication; see [docs/releasing.md](docs/releasing.md).
+Run `cargo xtask hooks install` to enable the repository Git hooks in `.githooks/`. Run `cargo xtask ci` to execute the full local gate, including the docs build. `npm ci --prefix website && npm run build --prefix website` builds the CLI from this checkout and verifies the exported site against Cargo. Run `node website/scripts/check-version.mjs --live` after installing the website dependencies to compare the public pages with the latest release. Production documentation follows package publication; see [docs/releasing.md](docs/releasing.md).

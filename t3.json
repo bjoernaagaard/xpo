@@ -2,13 +2,18 @@
   "$schema": "https://t3.codes/schema/t3.json",
   "scripts": [
     {
+      "name": "Fast check",
+      "command": "cargo xtask check",
+      "icon": "lint"
+    },
+    {
       "name": "Contract check",
-      "command": "scripts/contract",
+      "command": "cargo xtask run contract",
       "icon": "lint"
     },
     {
       "name": "Full gate",
-      "command": "hk check --all --profile ci",
+      "command": "cargo xtask ci",
       "icon": "test"
     },
     {
