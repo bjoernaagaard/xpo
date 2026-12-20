@@ -8,12 +8,12 @@ unused-ignored-advisory = "deny"
 
 [licenses]
 allow = [
-    "Apache-2.0",
-    "BSD-3-Clause",
-    "MIT",
-    "Unicode-3.0",
-    "Unlicense",
-    "Zlib",
+  "Apache-2.0",
+  "BSD-3-Clause",
+  "MIT",
+  "Unicode-3.0",
+  "Unlicense",
+  "Zlib",
 ]
 confidence-threshold = 0.8
 
@@ -22,13 +22,19 @@ multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
 deny = [
-    { crate = "sqlx", reason = "Replaced by bundled rusqlite for cross-compiled zig wheels (AGENTS.md invariant 1)" },
-    { crate = "duroxide-pg", reason = "Pulls sqlx and TLS stacks; xpo uses bundled rusqlite" },
-    { crate = "openssl", reason = "No unvendored system-header TLS crate in cross-compiled zig wheels" },
-    { crate = "openssl-sys", reason = "No unvendored system-header TLS crate in cross-compiled zig wheels" },
-    { crate = "native-tls", reason = "No unvendored system-header TLS crate in cross-compiled zig wheels" },
-    { crate = "llama-cpp-2", reason = "Explicitly banned by xpo/AGENTS.md invariant 1" },
+  { crate = "sqlx", reason = "Replaced by bundled rusqlite for cross-compiled zig wheels" },
+  { crate = "duroxide-pg", reason = "Pulls sqlx and TLS stacks; xpo uses bundled rusqlite" },
+  { crate = "openssl", reason = "No unvendored system-header TLS crate in cross-compiled zig wheels" },
+  { crate = "openssl-sys", reason = "No unvendored system-header TLS crate in cross-compiled zig wheels" },
+  { crate = "native-tls", reason = "No unvendored system-header TLS crate in cross-compiled zig wheels" },
+  { crate = "llama-cpp-2", reason = "Keep the inference runtime in xpd" },
 ]
+
+[[bans.features]]
+crate = "rusqlite"
+allow = ["bundled", "cache", "hashlink", "modern_sqlite"]
+exact = true
+reason = "Zig wheel builds need SQLite sources because the target has no system headers."
 
 [sources]
 unknown-registry = "deny"
