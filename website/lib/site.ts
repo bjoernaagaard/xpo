@@ -5,7 +5,7 @@ export const site = {
   domain: 'xpo.dynd.ai',
   origin: (process.env.XPO_DOCS_URL ?? 'https://xpo.dynd.ai').replace(/\/$/, ''),
   tagline: 'Durable Duroxide analysis workflows, cross-tool audits, and quests for Python data science.',
-  repoUrl: 'https://git.cafe/dynd/xpo',
+  repoUrl: 'https://github.com/bjoernaagaard/xpo',
   branch: 'main',
   accentLight: '#b45309',
   accentDark: '#f59e0b',

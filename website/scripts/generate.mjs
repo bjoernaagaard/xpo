@@ -12,6 +12,7 @@ const websiteDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repoDir = resolve(websiteDir, '..');
 const docsDir = join(websiteDir, 'content', 'docs');
 const refDir = join(docsDir, 'reference');
+const repoBlobUrl = 'https://github.com/bjoernaagaard/xpo/blob/main';
 
 const AST_CHECKS = {
   'data-prep': [
@@ -169,7 +170,7 @@ function generateWorkflows(catalog) {
     {
       title: 'Workflow Catalog',
       description: `All ${workflows.length} embedded analysis workflows in xpo with facts, checklist questions, and Python AST checks.`,
-      editUrl: 'https://git.cafe/dynd/xpo/blob/main/catalog/',
+      editUrl: `${repoBlobUrl}/catalog/`,
     },
     `Inspect any workflow catalog from the CLI with \`xpo catalog <workflow> --format json\` or via MCP resource \`xpo://workflows/{workflow}\`.
 
@@ -201,7 +202,7 @@ ${rows.join('\n')}
       {
         title: w.slug,
         description: `${w.summary} (${w.facts.length} facts, ${w.questions.length} questions).`,
-        editUrl: `https://git.cafe/dynd/xpo/blob/main/catalog/${w.slug}.yml`,
+        editUrl: `${repoBlobUrl}/catalog/${w.slug}.yml`,
       },
       `${w.summary}
 
@@ -255,7 +256,7 @@ function generatePlaybooks(catalog, playbookBodies) {
     {
       title: 'Analysis Playbooks',
       description: `All ${playbooks.length} embedded analysis playbooks shipped inside the xpo binary.`,
-      editUrl: 'https://git.cafe/dynd/xpo/blob/main/catalog/playbooks/',
+      editUrl: `${repoBlobUrl}/catalog/playbooks/`,
     },
     `Every playbook below is embedded directly inside the \`xpo\` binary and served to coding agents over MCP at \`xpo://playbooks/{slug}\`.
 
@@ -274,7 +275,7 @@ ${rows.join('\n')}
       {
         title: p.title,
         description: p.summary,
-        editUrl: `https://git.cafe/dynd/xpo/blob/main/catalog/playbooks/${p.slug}.md`,
+        editUrl: `${repoBlobUrl}/catalog/playbooks/${p.slug}.md`,
       },
       `Read live via MCP resource \`xpo://playbooks/${p.slug}\` or \`workflow_catalog(playbook="${p.slug}")\`.
 
@@ -297,7 +298,7 @@ function generateCommands(bin) {
     {
       title: 'CLI Reference',
       description: `All ${commands.length} top-level CLI commands (12 leaf commands) in xpo v${manifest.version}.`,
-      editUrl: 'https://git.cafe/dynd/xpo/blob/main/src/cli.rs',
+      editUrl: `${repoBlobUrl}/src/cli.rs`,
     },
     `\`xpo\` v${manifest.version} exposes ${commands.length} top-level commands (including 5 \`workflow\` subcommands and \`provider check\`).
 
@@ -333,7 +334,7 @@ ${rows.join('\n')}
       {
         title: `xpo ${c.name}`,
         description: c.summary,
-        editUrl: 'https://git.cafe/dynd/xpo/blob/main/src/cli.rs',
+        editUrl: `${repoBlobUrl}/src/cli.rs`,
       },
       `${c.summary}
 
@@ -378,7 +379,7 @@ function generateMcp(mcp) {
     {
       title: 'MCP Server Reference',
       description: `Live MCP 2026-07-28 inventory for xpo mcp: ${mcp.tools.length} tools, ${mcp.resources.length} resources, ${mcp.templates.length} templates, and ${mcp.prompts.length} prompts.`,
-      editUrl: 'https://git.cafe/dynd/xpo/blob/main/src/mcp/mod.rs',
+      editUrl: `${repoBlobUrl}/src/mcp/mod.rs`,
     },
     `\`xpo mcp\` implements MCP \`2026-07-28\` (\`server/discover\`, self-contained instructions, SEP-2663 async background tasks on \`audit_project\` and \`workflow_start\`, SEP-2322 MRTR elicitation on \`workflow_answer\`, structured \`outputSchema\`) plus legacy \`2025-11-25\` compatibility.
 
@@ -409,7 +410,7 @@ ${toolRows.join('\n')}
     {
       title: 'MCP Tools',
       description: `Input and output schemas for all ${mcp.tools.length} xpo MCP tools.`,
-      editUrl: 'https://git.cafe/dynd/xpo/blob/main/src/mcp/tools.rs',
+      editUrl: `${repoBlobUrl}/src/mcp/tools.rs`,
     },
     toolSections.join('\n\n'),
   );
@@ -425,7 +426,7 @@ ${toolRows.join('\n')}
     {
       title: 'MCP Resources',
       description: `${mcp.resources.length} static resources and ${mcp.templates.length} URI templates.`,
-      editUrl: 'https://git.cafe/dynd/xpo/blob/main/src/mcp/surfaces.rs',
+      editUrl: `${repoBlobUrl}/src/mcp/surfaces.rs`,
     },
     `## Static resources
 
@@ -452,7 +453,7 @@ ${tplRows.join('\n')}
     {
       title: 'MCP Prompts',
       description: `All ${mcp.prompts.length} guided prompts exposed by xpo mcp.`,
-      editUrl: 'https://git.cafe/dynd/xpo/blob/main/src/mcp/surfaces.rs',
+      editUrl: `${repoBlobUrl}/src/mcp/surfaces.rs`,
     },
     promptSections.join('\n\n'),
   );

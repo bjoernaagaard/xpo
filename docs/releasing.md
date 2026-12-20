@@ -55,12 +55,12 @@ node scripts/check-version.mjs --live --release
 
 If the deploy or the check fails, rerun this step at the same revision until the public pages serve `$V`.
 
-## 5. Tag and publish the GitCafe release
+## 5. Tag and publish the GitHub release
 
 ```sh
 prev=$(git describe --tags --abbrev=0 HEAD^)
 git log --no-merges --format='- %s (%h)' "$prev..HEAD" |
-  cafe release create "v$V" --target "$(git rev-parse HEAD)" --title "v$V" --notes-file -
+  gh release create "v$V" --target "$(git rev-parse HEAD)" --title "v$V" --notes-file -
 ```
 
-PyPI hosts the wheels and the sdist. The GitCafe release has the notes and the tag only.
+PyPI hosts the wheels and the sdist. The GitHub release has the notes and the tag only.
