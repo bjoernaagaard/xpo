@@ -4,6 +4,8 @@ Use `uvx xpd@latest`, `uvx xpo@latest`, and `uvx xpv@latest` for published tools
 
 Run `cargo xtask hooks install` once per checkout to activate the native `.githooks/` hooks. Run `cargo xtask check` for fast checks, `cargo xtask ci` for the full gate, and `cargo xtask run <check>` for a single check (`cargo xtask list` prints all check names). `git push` runs the full gate plus Python audit through `.githooks/pre-push`. Release with [docs/releasing.md](docs/releasing.md). Build Linux wheels and sdist on `vps`, build the macOS wheel on `mini`, publish to PyPI, promote production docs, and create the tag last. If docs promotion fails, rerun that step at the published revision. Never republish a version.
 
+Hosted GitHub Actions run CI in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and docs builds, PR previews, weekly live checks, and manual production Cloudflare Worker deploys in [`.github/workflows/docs.yml`](.github/workflows/docs.yml). Use GitHub-hosted runners only (`ubuntu-latest`); never add `self-hosted` workflow jobs.
+
 ## Invariants
 
 Prior Art includes `duroxide`, bundled `rusqlite`, `maturin`, Cargo workspace `xtask`, `rustfmt`, `clippy`, `cargo-nextest`, `cargo-deny`, `tombi`, and native Git hooks. Compose `xpd` and `xpv` over their published CLIs. Mark any bespoke script with a `Gap:` header line, then `Upstream: <url>`.

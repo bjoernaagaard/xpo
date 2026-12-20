@@ -7,8 +7,8 @@ Set `V` to the new version (for example `V=0.8.2`) in every shell you use below.
 ## 1. Cut the release commit
 
 1. Set `version = "$V"` in `Cargo.toml` (`pyproject.toml` reads it through `dynamic = ["version"]` via maturin), then run `cargo check` to update `Cargo.lock`.
-2. Commit `chore(release): xpo $V` and push to main. The `.githooks/pre-push` hook runs the full gate.
-3. Before you build, check that the public docs still serve the previous release: `npm ci --prefix website && node website/scripts/check-version.mjs --live`. This check used to run on a weekly schedule.
+2. Commit `chore(release): xpo $V` and push to main. The `.githooks/pre-push` hook runs the full gate locally, and hosted GitHub Actions CI (`.github/workflows/ci.yml`) runs on push.
+3. Before you build, check that the public docs still serve the previous release: `npm ci --prefix website && node website/scripts/check-version.mjs --live` (also checked weekly by `.github/workflows/docs.yml`).
 4. Make sure the tag is free. `git ls-remote --tags origin "v$V"` must print nothing.
 
 ## 2. Build and smoke-test
@@ -44,7 +44,13 @@ Never publish the same version twice. If anything after this step fails, repair 
 
 ## 4. Promote production docs
 
-Wait until `uvx --python '>=3.13' xpo@latest --version` reports `$V`. Then, with Cloudflare credentials loaded:
+Wait until `uvx --python '>=3.13' xpo@latest --version` reports `$V`. Then promote production docs either via hosted GitHub Actions on `main` (or `--ref "v$V"` when recovering after tagging; requires `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets):
+
+```sh
+gh workflow run docs.yml --ref main
+```
+
+Or deploy locally with Cloudflare credentials loaded:
 
 ```sh
 npm ci --prefix website && npm run build --prefix website
