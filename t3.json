@@ -3,17 +3,17 @@
   "scripts": [
     {
       "name": "Fast check",
-      "command": "cargo xtask check",
+      "command": "uv run --no-project --with tombi cargo xtask check && cargo deny --locked check bans",
       "icon": "lint"
+    },
+    {
+      "name": "Test",
+      "command": "cargo test --locked --workspace",
+      "icon": "test"
     },
     {
       "name": "Contract check",
       "command": "cargo xtask run contract",
-      "icon": "lint"
-    },
-    {
-      "name": "Full gate",
-      "command": "cargo xtask ci",
       "icon": "test"
     },
     {
