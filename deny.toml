@@ -28,6 +28,8 @@ deny = [
   { crate = "openssl-sys", reason = "No unvendored system-header TLS crate in cross-compiled zig wheels" },
   { crate = "native-tls", reason = "No unvendored system-header TLS crate in cross-compiled zig wheels" },
   { crate = "llama-cpp-2", reason = "Keep the inference runtime in xpd" },
+  { crate = "xpd", reason = "Compose with xpd over published CLI JSON, never link as a Rust dependency" },
+  { crate = "xpv", reason = "Compose with xpv over published CLI JSON, never link as a Rust dependency" },
 ]
 
 [[bans.features]]

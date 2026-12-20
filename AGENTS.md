@@ -4,6 +4,7 @@ Use the checkout binary for local edits. Compose xpd and xpv through their publi
 A sibling checkout can hide a broken release. Test the handoff with `cargo xtask run contract`
 after changes to quest, audit or sidecar output and after either companion publishes.
 
+Run `cargo xtask hooks install` once in each fresh checkout so `.githooks/` activates.
 Before committing, run `cargo fmt --all -- --check` and
 `cargo clippy --workspace --all-targets --all-features -- -D warnings`.
 Check wheel dependencies with `cargo deny --locked check bans`.
