@@ -11,4 +11,5 @@ node_modules
 website/out
 website/.next
 website/.source
+website/.cloudflare
 website/content/docs/reference

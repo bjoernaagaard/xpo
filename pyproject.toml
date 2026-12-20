@@ -15,7 +15,7 @@ keywords = ["duroxide", "ml", "data-science", "workflows", "agents"]
 [project.urls]
 Homepage = "https://xpo.dynd.ai/"
 Documentation = "https://xpo.dynd.ai/"
-Repository = "https://git.cafe/dynd/xpo"
+Repository = "https://github.com/bjoernaagaard/xpo"
 
 [tool.maturin]
 bindings = "bin"
