@@ -9,13 +9,13 @@ Set `V` to the new version (for example `V=0.8.2`) in every shell you use below.
 ## 1. Cut the release commit
 
 1. Set `version = "$V"` in `Cargo.toml` (`pyproject.toml` reads it through `dynamic = ["version"]` via maturin), then run `cargo check` to update `Cargo.lock`.
-2. Commit `chore(release): xpo $V` and push to main. The `.githooks/pre-push` hook runs the full gate locally, and hosted GitHub Actions CI (`.github/workflows/ci.yml`) runs on push.
+2. Commit `chore(release): xpo $V` on a branch and merge it through a pull request. `main` requires the `lint`, `clippy`, `deny`, `test` and `contract` jobs from `.github/workflows/ci.yml`, so GitHub rejects a direct push. The `.githooks/pre-push` hook runs the full gate locally.
 3. Before you build, check that the public docs still serve the previous release: `npm ci --prefix website && node website/scripts/check-version.mjs --live` (also checked weekly by `.github/workflows/docs.yml`).
 4. Make sure the tag is free. `git ls-remote --tags origin "v$V"` must print nothing.
 
 ## 2. Build and smoke-test
 
-Use the same green main commit on both hosts. Check the SHA against the verified push before running `cargo xtask release`. Linux builds clear Cargo linker flags inside the Zig build so native builds retain mold.
+Use the same green main commit on both hosts. Check the SHA against the merged release commit before running `cargo xtask release`. Linux builds clear Cargo linker flags inside the Zig build so native builds retain mold.
 
 ```sh
 git -C ~/src/xpo switch main && git -C ~/src/xpo pull --ff-only
