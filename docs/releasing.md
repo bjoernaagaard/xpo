@@ -1,6 +1,8 @@
 # Releasing xpo
 
-For local releases, `vps` builds the Linux wheels and the sdist, and `mini` builds the macOS arm64 wheel. Production docs follow PyPI publication, and the tag comes last.
+xpo is released to PyPI, and its docs are served at https://xpo.dynd.ai. `vps` builds the Linux wheels and the sdist, and `mini` builds the macOS arm64 wheel. Production docs follow PyPI publication, and the tag comes last.
+
+The PyPI token and the Cloudflare token are stored encrypted in `fnox` on every fleet machine, so no step needs a token from anywhere else.
 
 Set `V` to the new version (for example `V=0.8.2`) in every shell you use below.
 
@@ -34,29 +36,22 @@ ls dist   # 5 wheels and xpo-$V.tar.gz, all with version $V
 
 ## 3. Publish to PyPI
 
-From `vps`, using the PyPI token from Bitwarden (never echo it):
+From `vps`:
 
 ```sh
-UV_PUBLISH_TOKEN=... uv publish dist/*
+fnox -P pypi exec -- uv publish dist/*
 ```
 
 Never publish the same version twice. If anything after this step fails, repair it at this revision. Do not bump the version or rebuild.
 
 ## 4. Promote production docs
 
-Wait until `uvx --python '>=3.13' xpo@latest --version` reports `$V`. Then promote production docs either via hosted GitHub Actions on `main` (or `--ref "v$V"` when recovering after tagging; requires `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets):
-
-```sh
-gh workflow run docs.yml --ref main
-```
-
-Or deploy locally with Cloudflare credentials loaded:
+Wait until `uvx --refresh --python '>=3.13' xpo@latest --version` reports `$V`. GitHub Actions builds the site to check it but never deploys it. Deploy from the checkout of the release commit:
 
 ```sh
 npm ci --prefix website && npm run build --prefix website
-cd website
-cf deploy ./out --force --tag "v$V" --message "xpo $V $(git rev-parse HEAD)"
-node scripts/check-version.mjs --live --release
+(cd website && fnox exec -- cf deploy ./out --force --tag "v$V" --message "xpo $V $(git rev-parse HEAD)")
+(cd website && node scripts/check-version.mjs --live --release)
 ```
 
 If the deploy or the check fails, rerun this step at the same revision until the public pages serve `$V`.

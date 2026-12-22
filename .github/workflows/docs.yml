@@ -29,14 +29,14 @@ on:
 permissions: {}
 
 jobs:
-  build-and-deploy:
+  build:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
     concurrency:
-      group: ${{ github.event_name == 'workflow_dispatch' && 'docs-production' || format('docs-build-{0}', github.event.pull_request.number || github.ref) }}
+      group: docs-build-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,58 +75,6 @@ jobs:
           name: docs-site
           path: website/out
           retention-days: 7
-      - name: Deploy Cloudflare preview
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        working-directory: website
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CF_SEND_TELEMETRY: "false"
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          set -euo pipefail
-          if [[ -z "${CLOUDFLARE_API_TOKEN}" || -z "${CLOUDFLARE_ACCOUNT_ID}" ]]; then
-            echo "Skipping Cloudflare preview deploy: CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not configured"
-            exit 0
-          fi
-          npx --yes cf@1.2.0 previews deploy ./out --preview-name "pr-${PR_NUMBER}"
-      - name: Deploy Cloudflare production docs
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CF_SEND_TELEMETRY: "false"
-          SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          if [[ -z "${CLOUDFLARE_API_TOKEN}" || -z "${CLOUDFLARE_ACCOUNT_ID}" ]]; then
-            echo "CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets are required for production deploy" >&2
-            exit 1
-          fi
-          version=$(python3 -c 'import pathlib, tomllib; print(tomllib.loads(pathlib.Path("Cargo.toml").read_text())["package"]["version"])')
-          published=""
-          for attempt in 1 2 3 4 5 6; do
-            published=$(uvx --refresh --python '>=3.13' xpo@latest --version | awk '{print $2}' || true)
-            if [[ "$published" == "$version" ]]; then
-              break
-            fi
-            if [[ "$attempt" -eq 6 ]]; then
-              echo "PyPI did not serve xpo ${version} (got '${published}')" >&2
-              exit 1
-            fi
-            sleep 20
-          done
-          cd website
-          npx --yes cf@1.2.0 deploy ./out --force --tag "v${version}" --message "xpo ${version} ${SHA}"
-          for attempt in 1 2 3 4 5 6; do
-            if node scripts/check-version.mjs --live --release; then
-              exit 0
-            fi
-            if [[ "$attempt" -eq 6 ]]; then
-              exit 1
-            fi
-            sleep 20
-          done
 
   verify-live:
     if: github.event_name == 'schedule'
