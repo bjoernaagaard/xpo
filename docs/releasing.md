@@ -39,7 +39,7 @@ ls dist   # 5 wheels and xpo-$V.tar.gz, all with version $V
 From `vps`:
 
 ```sh
-fnox -P pypi exec -- uv publish dist/*
+fnox -P pypi --no-defaults exec -- uv publish dist/*
 ```
 
 Never publish the same version twice. If anything after this step fails, repair it at this revision. Do not bump the version or rebuild.
