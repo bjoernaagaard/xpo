@@ -15,12 +15,6 @@
       "name": "Contract check",
       "command": "cargo xtask run contract",
       "icon": "test"
-    },
-    {
-      "name": "Clean target",
-      "command": "cargo clean",
-      "icon": "configure",
-      "runOnSettle": true
     }
   ]
 }
